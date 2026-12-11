@@ -9,17 +9,27 @@ import {
   makeTestWorkspace,
   openTestDatabase,
 } from '../adapters/persistence/database.test-helpers.js';
+import { createModelKeyStore } from '../adapters/persistence/modelKeys.js';
 import { createRelayTokenStore } from '../adapters/persistence/relayTokenStore.js';
 import { createDrizzleStores } from '../adapters/persistence/stores.js';
-import { createBoundSealer } from '../adapters/sealing/secretSealer.js';
+import { createBoundSealer, createSecretSealer } from '../adapters/sealing/secretSealer.js';
 import type { CloudSession, CloudSessionStatus } from '../domain/cloudSession.js';
 import type { Factory } from '../domain/factory.js';
 import type { McpTool } from '../domain/mcpConnections.js';
+import { RELAY_ANSWER_SECONDS, RELAY_TOKEN_MAX_AGE_SECONDS } from '../domain/relay.js';
 import type { RelayCall } from '../domain/relay.js';
+import { GIT_TOKEN_REFRESH_SECONDS } from '../domain/runnerLease.js';
+import type { GitPin } from '../domain/runnerLease.js';
 import type { BoundSealer, ConnectionStore, ProbeAnswer, RelayTokens } from './connectionPorts.js';
 import { createMcpConnections } from './mcpConnections.js';
 import { callerAs, fakeMembership } from './membership.test-helpers.js';
-import type { CloudSessionStore } from './ports.js';
+import { createModelKeys } from './modelKeys.js';
+import type {
+  CloudSessionStore,
+  GitPinAnswer,
+  RelayGitTokens,
+  SessionTokenOutcome,
+} from './ports.js';
 import { createRelayRuns } from './relayRuns.js';
 import type { RelayRunPorts } from './relayRuns.js';
 import { factoryMaking } from '../domain/factory.test-helpers.js';
@@ -585,5 +595,424 @@ describe('recordCalls', () => {
     await runsWith().recordCalls([]);
     expect(await db.select().from(mcpCalls)).toEqual([]);
     expect(reported.messages()).toEqual([]);
+  });
+
+  it('drops calls for an interactive session whose factoryId is null', async () => {
+    const connectionId = await linear();
+    await sessions.insert(session('s1'));
+    await runsWith().mintSession({ workspaceId: W, sessionId: 's1' });
+    await runsWith().recordCalls([call(connectionId)]);
+    expect(await db.select().from(mcpCalls)).toEqual([]);
+    expect(reported.messages()).toEqual([expect.stringMatching(/^Dropped 1 of 1 calls/)]);
+  });
+});
+
+describe('mintSession and resolveSession', () => {
+  const SESSION_SECRETS_KEY = Buffer.alloc(32, 11).toString('base64');
+  const OTHER_SESSION_KEY = Buffer.alloc(32, 13).toString('base64');
+  const CLAUDE_KEY = 'sk-ant-sprocket-claude-0123456789';
+  const CODEX_KEY = 'sk-proj-sprocket-codex-0123456789';
+  const PIN: GitPin = { installationId: 11, repositoryId: 101 };
+
+  const makeModelKeys = (bound: BoundSealer | null = sealer) =>
+    createModelKeys({
+      store: createModelKeyStore(db),
+      sealer: bound,
+      clock: { nowSeconds: () => NOW },
+    });
+
+  const dana = () => callerAs('person-dana', 'owner', W);
+
+  function fakeGitTokens(
+    overrides: {
+      pinAnswer?: () => Promise<GitPinAnswer>;
+      owns?: (workspaceId: string, installationId: number) => Promise<boolean>;
+      mintAnswer?: (n: number) => Promise<SessionTokenOutcome>;
+    } = {},
+  ) {
+    let pins = 0;
+    let mints = 0;
+    const port: RelayGitTokens = {
+      async pin() {
+        pins += 1;
+        return overrides.pinAnswer ? overrides.pinAnswer() : { kind: 'ok', pin: PIN };
+      },
+      async ownsInstallation(workspaceId, installationId) {
+        return overrides.owns ? overrides.owns(workspaceId, installationId) : true;
+      },
+      async mint() {
+        mints += 1;
+        return overrides.mintAnswer
+          ? overrides.mintAnswer(mints)
+          : {
+              kind: 'minted',
+              token: `ghs_sprocket_mint_${mints}`,
+              expiresAt: NOW + 3600,
+              workflows: true,
+            };
+      },
+    };
+    return {
+      port,
+      counts: () => ({ pins, mints }),
+    };
+  }
+
+  it('rejects MCP resolve on an interactive session with null factoryId, and answers ended once stopped', async () => {
+    await sessions.insert(session('s1'));
+    const { token } = await runsWith().mintSession({ workspaceId: W, sessionId: 's1' });
+    expect(await resolve(token, 'linear')).toEqual({ kind: 'unknown' });
+    await sessions.update('s1', 'running', { status: 'stopped', endedAt: NOW + 1 });
+    expect(await resolve(token, 'linear')).toEqual({ kind: 'ended' });
+  });
+
+  it('resolves model keys for claude and codex, and rejects unknown, ended, and expired tokens', async () => {
+    const modelKeys = makeModelKeys();
+    await modelKeys.set(dana(), 'claude', CLAUDE_KEY);
+    await modelKeys.set(dana(), 'codex', CODEX_KEY);
+
+    let now = NOW;
+    const runs = runsWith({ modelKeys, clock: { nowSeconds: () => now } });
+    await sessions.insert(session('s-claude', 'starting'));
+    await sessions.insert({ ...session('s-codex', 'running'), harness: 'codex' });
+    const { token: claudeToken } = await runs.mintSession({
+      workspaceId: W,
+      sessionId: 's-claude',
+    });
+    const { token: codexToken } = await runs.mintSession({
+      workspaceId: W,
+      sessionId: 's-codex',
+    });
+
+    expect(await runs.resolveSession(tokens.hashOf(claudeToken), 'model')).toEqual({
+      kind: 'resolved',
+      answer: {
+        target: 'model',
+        sessionId: 's-claude',
+        workspaceId: W,
+        harness: 'claude',
+        apiKey: CLAUDE_KEY,
+        until: new Date((NOW + RELAY_ANSWER_SECONDS) * 1000).toISOString(),
+      },
+    });
+    expect(await runs.resolveSession(tokens.hashOf(codexToken), 'model')).toEqual({
+      kind: 'resolved',
+      answer: {
+        target: 'model',
+        sessionId: 's-codex',
+        workspaceId: W,
+        harness: 'codex',
+        apiKey: CODEX_KEY,
+        until: new Date((NOW + RELAY_ANSWER_SECONDS) * 1000).toISOString(),
+      },
+    });
+
+    // Unknown token -> unknown (404).
+    expect(await runs.resolveSession(tokens.hashOf('token-never-minted'), 'model')).toEqual({
+      kind: 'unknown',
+    });
+
+    // Just before 12h cap -> still resolves.
+    now = NOW + RELAY_TOKEN_MAX_AGE_SECONDS - 1;
+    expect((await runs.resolveSession(tokens.hashOf(claudeToken), 'model')).kind).toBe('resolved');
+
+    // At 12h cap -> ended (410).
+    now = NOW + RELAY_TOKEN_MAX_AGE_SECONDS;
+    expect(await runs.resolveSession(tokens.hashOf(claudeToken), 'model')).toEqual({
+      kind: 'ended',
+    });
+
+    // Reset clock and end the codex session -> ended (410).
+    now = NOW + 10;
+    await sessions.update('s-codex', 'running', { status: 'stopped', endedAt: now });
+    expect(await runs.resolveSession(tokens.hashOf(codexToken), 'model')).toEqual({
+      kind: 'ended',
+    });
+
+    // Cross-workspace token row -> ended (410).
+    await makeTestWorkspace(db, fakeMembership(), 'cobalt', [['person-dana', 'owner']]);
+    await sessions.insert(session('s-other', 'running'));
+    const { token: wrongWs } = await runs.mintSession({
+      workspaceId: 'cobalt',
+      sessionId: 's-other',
+    });
+    expect(await runs.resolveSession(tokens.hashOf(wrongWs), 'model')).toEqual({ kind: 'ended' });
+
+    expect(reported.text()).not.toContain(CLAUDE_KEY);
+    expect(reported.text()).not.toContain(CODEX_KEY);
+    expect(reported.text()).not.toContain(claudeToken);
+    expect(reported.text()).not.toContain(codexToken);
+  });
+
+  it('distinguishes missing model key (unknown) from unreadable key and missing sealer (unavailable)', async () => {
+    await sessions.insert(session('s1'));
+    const modelKeys = makeModelKeys();
+    const { token } = await runsWith({ modelKeys }).mintSession({
+      workspaceId: W,
+      sessionId: 's1',
+    });
+
+    // Missing key -> unknown (404).
+    expect(await runsWith({ modelKeys }).resolveSession(tokens.hashOf(token), 'model')).toEqual({
+      kind: 'unknown',
+    });
+
+    // Set key, then try with rotated CONNECTION_SECRETS_KEY -> unavailable (503).
+    await modelKeys.set(dana(), 'claude', CLAUDE_KEY);
+    const rotated = makeModelKeys(createBoundSealer(OTHER_KEY));
+    expect(
+      await runsWith({ modelKeys: rotated }).resolveSession(tokens.hashOf(token), 'model'),
+    ).toEqual({ kind: 'unavailable' });
+
+    // No CONNECTION_SECRETS_KEY -> unavailable (503).
+    const noSealer = makeModelKeys(null);
+    expect(
+      await runsWith({ modelKeys: noSealer }).resolveSession(tokens.hashOf(token), 'model'),
+    ).toEqual({ kind: 'unavailable' });
+
+    // Missing modelKeys port -> unavailable (503).
+    expect(
+      await runsWith({ modelKeys: null }).resolveSession(tokens.hashOf(token), 'model'),
+    ).toEqual({ kind: 'unavailable' });
+
+    expect(reported.text()).not.toContain(CLAUDE_KEY);
+    expect(reported.text()).not.toContain(token);
+  });
+
+  it('pins and mints a git token, caches it sealed in DB, and reuses it without extra mints', async () => {
+    await sessions.insert(session('s1'));
+    const git = fakeGitTokens();
+    const sessionSealer = createSecretSealer(SESSION_SECRETS_KEY);
+    const runs = runsWith({ gitTokens: git.port, sessionSealer });
+    const { token } = await runs.mintSession({ workspaceId: W, sessionId: 's1' });
+
+    const first = await runs.resolveSession(tokens.hashOf(token), 'git');
+    expect(first).toEqual({
+      kind: 'resolved',
+      answer: {
+        target: 'git',
+        sessionId: 's1',
+        workspaceId: W,
+        repository: 'sprocket/catalog-portal',
+        token: 'ghs_sprocket_mint_1',
+        expiresAt: new Date((NOW + 3600) * 1000).toISOString(),
+        until: new Date((NOW + RELAY_ANSWER_SECONDS) * 1000).toISOString(),
+      },
+    });
+    expect(git.counts()).toEqual({ pins: 1, mints: 1 });
+
+    // DB holds only sealed token and pin, never plain text token.
+    const rows = await db.select().from(relayTokens);
+    expect(rows[0]?.gitInstallationId).toBe(PIN.installationId);
+    expect(rows[0]?.gitRepositoryId).toBe(PIN.repositoryId);
+    expect(rows[0]?.gitTokenExpiresAt).toBe(NOW + 3600);
+    expect(rows[0]?.gitTokenSealed).toEqual(expect.any(String));
+    expect(JSON.stringify(rows)).not.toContain('ghs_sprocket_mint_1');
+    expect(JSON.stringify(rows)).not.toContain(`"${token}"`);
+
+    // Second resolve hits DB sealed cache with zero pin and zero mint calls.
+    const second = await runs.resolveSession(tokens.hashOf(token), 'git');
+    expect(second).toEqual(first);
+    expect(git.counts()).toEqual({ pins: 1, mints: 1 });
+    expect(reported.text()).not.toContain('ghs_sprocket_mint_1');
+  });
+
+  it('coalesces concurrent git resolves for one session into a single GitHub mint', async () => {
+    await sessions.insert(session('s1'));
+    let releaseMint!: () => void;
+    const mintGate = new Promise<void>((resolveGate) => {
+      releaseMint = resolveGate;
+    });
+    const git = fakeGitTokens({
+      mintAnswer: async (n) => {
+        await mintGate;
+        return {
+          kind: 'minted',
+          token: `ghs_sprocket_coalesced_${n}`,
+          expiresAt: NOW + 3600,
+          workflows: true,
+        };
+      },
+    });
+    const runs = runsWith({
+      gitTokens: git.port,
+      sessionSealer: createSecretSealer(SESSION_SECRETS_KEY),
+    });
+    const { token } = await runs.mintSession({ workspaceId: W, sessionId: 's1' });
+    const hash = tokens.hashOf(token);
+
+    const calls = Promise.all([
+      runs.resolveSession(hash, 'git'),
+      runs.resolveSession(hash, 'git'),
+      runs.resolveSession(hash, 'git'),
+      runs.resolveSession(hash, 'git'),
+    ]);
+    // Let all concurrent callers queue onto the single-flight promise before releasing the mint.
+    await new Promise((r) => setTimeout(r, 20));
+    releaseMint();
+    const answers = await calls;
+    expect(git.counts()).toEqual({ pins: 1, mints: 1 });
+    for (const answer of answers) {
+      expect(answer).toMatchObject({
+        kind: 'resolved',
+        answer: { target: 'git', token: 'ghs_sprocket_coalesced_1' },
+      });
+    }
+  });
+
+  it('refreshes the cached git token within GIT_TOKEN_REFRESH_SECONDS and clamps until', async () => {
+    await sessions.insert(session('s1'));
+    let now = NOW;
+    const git = fakeGitTokens({
+      mintAnswer: async (n) => ({
+        kind: 'minted',
+        token: `ghs_sprocket_rot_${n}`,
+        // Second token has short 90s lifetime so until clamps to expiresAt - 60 = now + 30.
+        expiresAt: n === 1 ? now + 3600 : now + 90,
+        workflows: true,
+      }),
+    });
+    const runs = runsWith({
+      gitTokens: git.port,
+      sessionSealer: createSecretSealer(SESSION_SECRETS_KEY),
+      clock: { nowSeconds: () => now },
+    });
+    const { token } = await runs.mintSession({ workspaceId: W, sessionId: 's1', gitPin: PIN });
+    const hash = tokens.hashOf(token);
+
+    expect(await runs.resolveSession(hash, 'git')).toMatchObject({
+      kind: 'resolved',
+      answer: { token: 'ghs_sprocket_rot_1' },
+    });
+    expect(git.counts()).toEqual({ pins: 0, mints: 1 });
+
+    // Exactly at refresh threshold (expiresAt - now === GIT_TOKEN_REFRESH_SECONDS) -> still cached.
+    now = NOW + 3600 - GIT_TOKEN_REFRESH_SECONDS;
+    expect(await runs.resolveSession(hash, 'git')).toMatchObject({
+      kind: 'resolved',
+      answer: { token: 'ghs_sprocket_rot_1' },
+    });
+    expect(git.counts()).toEqual({ pins: 0, mints: 1 });
+
+    // One second past threshold -> refreshes automatically.
+    now += 1;
+    expect(await runs.resolveSession(hash, 'git')).toEqual({
+      kind: 'resolved',
+      answer: {
+        target: 'git',
+        sessionId: 's1',
+        workspaceId: W,
+        repository: 'sprocket/catalog-portal',
+        token: 'ghs_sprocket_rot_2',
+        expiresAt: new Date((now + 90) * 1000).toISOString(),
+        until: new Date((now + 30) * 1000).toISOString(),
+      },
+    });
+    expect(git.counts()).toEqual({ pins: 0, mints: 2 });
+
+    // Rotated SESSION_SECRETS_KEY cannot open cached token -> mints fresh token cleanly.
+    const rotated = runsWith({
+      gitTokens: git.port,
+      sessionSealer: createSecretSealer(OTHER_SESSION_KEY),
+      clock: { nowSeconds: () => now },
+    });
+    expect(await rotated.resolveSession(hash, 'git')).toMatchObject({
+      kind: 'resolved',
+      answer: { token: 'ghs_sprocket_rot_3' },
+    });
+    expect(git.counts()).toEqual({ pins: 0, mints: 3 });
+  });
+
+  it('handles no repository, unconfigured git/sealer, disconnected installation, and GitHub failures', async () => {
+    const sessionSealer = createSecretSealer(SESSION_SECRETS_KEY);
+
+    // Session with no repository -> unknown (404).
+    await sessions.insert({ ...session('s-no-repo'), repository: null });
+    const git = fakeGitTokens();
+    const runs = runsWith({ gitTokens: git.port, sessionSealer });
+    const { token: noRepoToken } = await runs.mintSession({
+      workspaceId: W,
+      sessionId: 's-no-repo',
+    });
+    expect(await runs.resolveSession(tokens.hashOf(noRepoToken), 'git')).toEqual({
+      kind: 'unknown',
+    });
+
+    // Unconfigured gitTokens or sessionSealer -> unavailable (503).
+    await sessions.insert(session('s-repo'));
+    const { token: repoToken } = await runs.mintSession({ workspaceId: W, sessionId: 's-repo' });
+    const repoHash = tokens.hashOf(repoToken);
+    expect(
+      await runsWith({ gitTokens: null, sessionSealer }).resolveSession(repoHash, 'git'),
+    ).toEqual({ kind: 'unavailable' });
+    expect(
+      await runsWith({ gitTokens: git.port, sessionSealer: null }).resolveSession(repoHash, 'git'),
+    ).toEqual({ kind: 'unavailable' });
+
+    // Initial pin not-covered -> unknown (404); unavailable -> unavailable (503).
+    expect(
+      await runsWith({
+        gitTokens: fakeGitTokens({ pinAnswer: async () => ({ kind: 'not-covered' }) }).port,
+        sessionSealer,
+      }).resolveSession(repoHash, 'git'),
+    ).toEqual({ kind: 'unknown' });
+    expect(
+      await runsWith({
+        gitTokens: fakeGitTokens({ pinAnswer: async () => ({ kind: 'unavailable' }) }).port,
+        sessionSealer,
+      }).resolveSession(repoHash, 'git'),
+    ).toEqual({ kind: 'unavailable' });
+
+    // Mint transient failures (unavailable, not-as-asked, not-configured) -> unavailable (503), does NOT fail session.
+    const failedCalls: Array<[string, string]> = [];
+    for (const outcome of [
+      { kind: 'unavailable' as const },
+      { kind: 'refused' as const, why: 'not-as-asked' as const },
+      { kind: 'refused' as const, why: 'not-configured' as const },
+    ]) {
+      const answer = await runsWith({
+        gitTokens: fakeGitTokens({ mintAnswer: async () => outcome }).port,
+        sessionSealer,
+        failSessionRepository: async (ws, sid) => {
+          failedCalls.push([ws, sid]);
+        },
+      }).resolveSession(repoHash, 'git');
+      expect(answer).toEqual({ kind: 'unavailable' });
+    }
+    expect(failedCalls).toEqual([]);
+
+    // Mint permanent refusals -> failSessionRepository + ended (410).
+    for (const why of [
+      'installation-gone',
+      'installation-not-found',
+      'not-covered',
+      'refused',
+    ] as const) {
+      const answer = await runsWith({
+        gitTokens: fakeGitTokens({ mintAnswer: async () => ({ kind: 'refused', why }) }).port,
+        sessionSealer,
+        failSessionRepository: async (ws, sid) => {
+          failedCalls.push([ws, sid]);
+        },
+      }).resolveSession(repoHash, 'git');
+      expect(answer).toEqual({ kind: 'ended' });
+    }
+    expect(failedCalls).toHaveLength(4);
+
+    // Populate a fresh cached token, then disconnect the installation -> fails session + ended (410) WITHOUT serving cache!
+    const liveRuns = runsWith({ gitTokens: git.port, sessionSealer });
+    expect((await liveRuns.resolveSession(repoHash, 'git')).kind).toBe('resolved');
+    const disconnectedCalls: Array<[string, string]> = [];
+    const afterDisconnect = runsWith({
+      gitTokens: fakeGitTokens({ owns: async () => false }).port,
+      sessionSealer,
+      failSessionRepository: async (ws, sid) => {
+        disconnectedCalls.push([ws, sid]);
+      },
+    });
+    expect(await afterDisconnect.resolveSession(repoHash, 'git')).toEqual({ kind: 'ended' });
+    expect(disconnectedCalls).toEqual([[W, 's-repo']]);
+    expect(reported.text()).not.toContain('ghs_sprocket_mint_');
+    expect(reported.text()).not.toContain(repoToken);
   });
 });

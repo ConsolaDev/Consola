@@ -656,8 +656,9 @@ header. The workspace is the session's active one, and the role is read from
   `GET /api/gateway/sessions/{sessionId}/app-documents/{attachmentId}`,
   `GET /api/gateway/sessions/{sessionId}/links/{port}` and
   `POST /api/gateway/sockets/check`, behind the gateway's secret, below, "The
-  session gateway"), the relay's (`POST /api/relay/resolve` and
-  `POST /api/relay/calls`, behind the relay's secret, below, "The relay"),
+  session gateway"), the relay's (`POST /api/relay/resolve`,
+  `POST /api/relay/session/resolve` and `POST /api/relay/calls`, behind the
+  relay's secret, below, "The relay"),
   the shared pool's runners' (`GET /api/runner/work` and the seven
   `POST /api/runner/sessions/{sessionId}/…`, behind the pool's tokens, below,
   "The runner pool"), and an invite's preview (`GET /api/invitations/{token}`, the token is the
@@ -3397,7 +3398,7 @@ call out for MCP is the relay's internal door.
   (no metadata server, a refusal, an answer that is no live JWT), the door is
   not called: `relay_unavailable`, and the line says why. A 401 or 403 then
   says it may be Cloud Run's refusal.
-- **A run's token** (`relay_token`; `adapters/relay/relayTokens.ts`,
+- **A session's token** (`relay_token`; `adapters/relay/relayTokens.ts`,
   `createRelayTokens`): `base64url(random || tag)`, 48 bytes in 64 letters,
   where `random` is 32 random bytes and `tag` the first 16 bytes of
   HMAC-SHA256 of them under `HMAC-SHA256(RELAY_SECRET, "consola relay run
@@ -3407,14 +3408,22 @@ call out for MCP is the relay's internal door.
   random bytes, base64url"; the tag is the controller's addition, 2026-11-29.)
   `relayTokens.test.ts` holds a test vector the relay's own test holds too, so
   the two cannot drift. With no relay configured none is made. It is made by
-  `createRelayRuns`'s `mint` as a run starts (nothing calls it there yet;
-  the tests do), and kept as the SHA-256 of the whole token alone,
-  one per session (`relay_token_pk`, and `relay_token_hash` unique), with what
-  the run was given, as JSON: `{ factoryId, servers: [{ name, connectionId,
-  tools, bare }] }`, what `serversForRun` resolved (`bare` when the file named
-  the server with no tools), read back strictly: a row of another shape reaches
-  nothing. It goes with its session. There
-  is no `revoked_at`: a session that ended is the revocation.
+  `createRelayRuns`'s `mint` (a factory run) or `mintSession` (any cloud
+  session, interactive or factory), and kept as the SHA-256 of the whole token
+  alone, one per session (`relay_token_pk`, and `relay_token_hash` unique),
+  with what the session was given, as JSON: `{ factoryId, servers: [{ name,
+  connectionId, tools, bare }] }` (`factoryId` null and `servers` empty for an
+  interactive session with no factory; otherwise what `serversForRun` resolved),
+  read back strictly: a row of another shape reaches nothing. For sessions with
+  a repository, `relay_token` also holds nullable `git_installation_id`,
+  `git_repository_id` (both `bigint`, matching `runner_lease`),
+  `git_token_sealed` (under `SESSION_SECRETS_KEY`, never plain text) and
+  `git_token_expires_at` (epoch seconds), checked pairwise, so repeat git
+  resolves reuse the sealed token without minting again; `runner_lease` carries
+  nullable `relay_token_sealed` beside them for idempotent claim retries and
+  takeovers. `relay_token` goes with its session. There is no `revoked_at`: a
+  session that ended (or a token past `RELAY_TOKEN_MAX_AGE_SECONDS`, 12 hours)
+  is the revocation.
 - **The routes** (`company/adapters/http/relayContract.ts`, served by
   `relay.ts`, `RELAY_ROUTES`). The relay is no person: each route checks
   `Authorization: Bearer <RELAY_SECRET>` first, as route middleware, as
@@ -3422,8 +3431,8 @@ call out for MCP is the relay's internal door.
   gateway's `secretAdmission`), so a refusal takes as long whatever was
   presented; anything else, or no relay configured, is 401 `relay_refused`
   with `WWW-Authenticate: Bearer`. They take no session and no
-  `x-consola-workspace` (the company suite's `OPEN_ROUTES`), both POSTs sit
-  outside the origin check (`ORIGIN_EXEMPT`), a body over
+  `x-consola-workspace` (the company suite's `OPEN_ROUTES`), all three POSTs
+  sit outside the origin check (`ORIGIN_EXEMPT`), a body over
   `RELAY_RESOLVE_MAX_BYTES` (16 KiB) or `RELAY_CALLS_MAX_BYTES` (1 MiB) is 413
   `too_large`, and every answer is `Cache-Control: no-store`. Nothing logs the
   secret, a token, a key or the headers.
@@ -3431,7 +3440,8 @@ call out for MCP is the relay's internal door.
     hash): 200 `RelayResolve` `{ sessionId, workspaceId, factoryId,
     connectionId, url, headers, tools, until }` when, in this order: the token
     is one the app made (else 404 `not_found`); its session has not ended,
-    `starting` or `running` (else 410 `ended`); the run was given the server;
+    `starting` or `running` (else 410 `ended`); the row has a `factoryId` and
+    the run was given the server;
     its connection is still there and still granted to the run's factory
     (`availableToFactory`: a factory's own connection has its own grant); some
     of the run's tools are left under the checked list and the grant as they
@@ -3446,19 +3456,44 @@ call out for MCP is the relay's internal door.
     key)`; `until` is now plus `RELAY_ANSWER_SECONDS` (60), the longest the
     relay keeps the answer. The connection's health is not asked: it is the
     last check's word. A database that does not answer is 503.
+  - `POST /api/relay/session/resolve` `{ token, target }` (`resolveSession`,
+    on the token's hash; `target` is `'model'` or `'git'`): checked in order —
+    token exists (else 404 `not_found`), its session belongs to the token's
+    workspace and has not ended (`starting` or `running`), and the token is
+    under `RELAY_TOKEN_MAX_AGE_SECONDS` (12 hours; else 410 `ended`).
+    - `target: 'model'` reads the workspace's model key for `session.harness`
+      through `modelKeys.readKeyFor`: 200 `RelayModelResolve` `{ target:
+      'model', sessionId, workspaceId, harness, apiKey, until }`, 404 when no
+      key is set, 503 when `CONNECTION_SECRETS_KEY` is missing or the key does
+      not open.
+    - `target: 'git'` returns 404 when `session.repository` is null and 503
+      when the GitHub App or `SESSION_SECRETS_KEY` is not configured.
+      Concurrent resolves for one session coalesce through a per-session
+      in-memory single-flight: it pins the repository if not yet pinned (404
+      when not covered, 503 when GitHub is unavailable), verifies the workspace
+      still holds the installation (`ownsInstallation`), serves the cached
+      `git_token_sealed` when at least `GIT_TOKEN_REFRESH_SECONDS` remain and
+      it opens (zero GitHub API calls), and otherwise mints a narrowed
+      installation token, seals and persists it on `relay_token`, and returns
+      200 `RelayGitResolve` `{ target: 'git', sessionId, workspaceId,
+      repository, token, expiresAt, until }` with `until` clamped to
+      `[now, min(now + RELAY_ANSWER_SECONDS, expiresAt - 60)]`. A disconnected
+      installation or permanent mint refusal ends the session `failed`
+      (`repository_not_offered`), asks its lease to stop, and answers 410
+      `ended`; transient GitHub failures answer 503 `unavailable`.
   - `POST /api/relay/calls` `{ calls }` (`recordCalls`): at most
     `RELAY_CALLS_MAX` (500), each exactly a `RelayCall` (`readRelayCalls`; 400
     `invalid_request` otherwise), answered 204. Each call kept is an
     `mcp_call` row with an id of the app's own and the run's factory; one
-    whose session has no token in its workspace, whose connection the run was
-    not given, or whose connection is gone is dropped and counted in one
-    report line, never refused. A call's `tool` is null when the request named
-    none (a list). Only a list's report carries a `liveHash`, the hash of the
-    list it read, dated by its `startedAt`; a hash on a call is not noted, since
-    it would be its session's last list, read before it. Of the lists kept, the
-    newest per connection is noted (`noteLiveHash`, equal hashes too) as one
-    conditional update, only when it started after both the last Check
-    (`read_at`) and the live note kept (`live_seen_at`), in the same
+    whose session has no token in its workspace, has no factory, whose
+    connection the run was not given, or whose connection is gone is dropped
+    and counted in one report line, never refused. A call's `tool` is null when
+    the request named none (a list). Only a list's report carries a `liveHash`,
+    the hash of the list it read, dated by its `startedAt`; a hash on a call is
+    not noted, since it would be its session's last list, read before it. Of
+    the lists kept, the newest per connection is noted (`noteLiveHash`, equal
+    hashes too) as one conditional update, only when it started after both the
+    last Check (`read_at`) and the live note kept (`live_seen_at`), in the same
     transaction as the calls: the connection's page says its server's tools
     changed while the two hashes differ, and a batch reported late never
     overwrites a newer note. A call's `startedAt` is
@@ -3467,8 +3502,8 @@ call out for MCP is the relay's internal door.
     (`frontDoor.ts`). A database that does not answer is 503 (the report line
     names the error's class and SQLSTATE, nothing else), and the relay reports
     them again.
-- **Tests.** `src/relayApp.test.ts` drives both routes through `composeApi`,
-  with the internal door stood in for by a `node:http` server on loopback;
+- **Tests.** `src/relayApp.test.ts` drives all three routes through `composeApi`,
+  with the internal door and GitHub stood in for on loopback;
   `application/relayRuns.test.ts` the use cases on the real stores;
   `adapters/relay/relayProbe.test.ts` the probe against a stand-in, and
   `adapters/relay/googleIdTokens.test.ts` the ID tokens against a stand-in

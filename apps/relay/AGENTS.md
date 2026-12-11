@@ -26,11 +26,19 @@ API's database, keys or tenants.
 **Two doors, on two listeners**, so a firewall can tell them apart:
 
 - **The run door** (`HOST`, `127.0.0.1`; `RUN_PORT`, 3300), for sandboxes:
-  `/mcp/{server}` (Streamable HTTP), with `Authorization: Bearer <run token>`.
+  `/mcp/{server}` (Streamable HTTP), with `Authorization: Bearer <run token>`,
+  and the session credential proxy (`/model/claude/v1/*`, `/model/codex/v1/*`,
+  `/git/{owner}/{repo}[.git]/(info/refs|git-upload-pack|git-receive-pack)`,
+  `/api/v3/*`, `/api/graphql`), dispatched by `adapters/node/runRouter.ts`.
   Per MCP session the relay is an MCP server to the agent's CLI and an MCP
   client to the server, never a byte pipe: it lists and admits only the tools
   the run was given, reads only the MCP app documents of those tools ("MCP
-  apps"), and reports every call.
+  apps"), and reports every call. On the session proxy routes, the relay
+  verifies the run token's tag first, resolves the session's workspace model
+  key or repository-narrowed GitHub token from the API (`POST
+  /api/relay/session/resolve`), enforces harness and repository isolation,
+  strips client tokens and injects the upstream credential only toward the
+  pinned upstream origin.
 - **The internal door** (`INTERNAL_HOST`, `127.0.0.1` even when `HOST` is set;
   `INTERNAL_PORT`, 3301), for the API alone, never exposed to the internet:
   `POST /internal/probe` with `Authorization: Bearer <RELAY_SECRET>`, which
@@ -41,8 +49,9 @@ Both doors also answer `GET /healthz`, with no token ("The health check").
 
 What it asks the API, with `RELAY_SECRET` (`apps/cloud-api/AGENTS.md`, "The
 relay"): `POST /api/relay/resolve` (what a run's token reaches on one server,
-with which credential, until when) and `POST /api/relay/calls` (the calls it
-made, in batches).
+with which credential, until when), `POST /api/relay/session/resolve` (a cloud
+session's workspace model key or repository-narrowed GitHub token), and
+`POST /api/relay/calls` (the calls it made, in batches).
 
 `src/compose.ts` builds it and `src/main.ts` starts it (`README.md`); in
 development `pnpm dev:cloud:all` starts it beside the API
@@ -155,6 +164,41 @@ connects:
 The `lookup` option is the tests' seam: whatever it answers is held to the same
 rules as the system's resolver, so a test can point a name at a stub on
 loopback only where `allowLoopback` would let the relay go there anyway.
+
+### The streaming session proxy guard
+
+`createProxyStream({ allowLoopback, lookup?, connectionsPerOrigin? })`
+(`adapters/net/proxyStream.ts`) is the streaming guard for `/model/*`,
+`/git/*`, `/api/v3/*` and `/api/graphql`. It keeps every SSRF and transport
+rule of `guardedFetch` (DNS pinning via `connect.lookup`, `placeOf`, https-only
+unless `allowLoopback` + loopback, `allowH2: false`, zero redirect following,
+sanitized errors) while using `undici.request` instead of `fetch`:
+
+- **No auto-decompression**: raw upstream bytes and `Content-Encoding` pass
+  through verbatim without header mismatch.
+- **No full-body RAM buffering**: streams both request bodies (async iterable
+  cancelled on abort) and response bodies (`highWaterMark: 0`, counted against
+  per-route `maxResponseBytes`: 64 MiB for model/GitHub API, 2 GiB for git).
+- **High pool & streaming timeouts**: `LIMITS.proxyConnectionsPerOrigin` (256)
+  connections per pinned origin so concurrent SSE streams and git clones never
+  starve each other; per-request headers/body idle timeouts (5 min) and total
+  timeout (15 min), matched by `server.ts`'s `requestTimeout` and route-aware
+  incoming body caps (`runDoorMaxBytes`: 4 MiB `/mcp/*`, 32 MiB `/model/*` &
+  `/api/*`, 100 MiB `/git/*`, 64 KiB otherwise).
+- **Explicit redirect policy**: `304 Not Modified` passes through; `3xx`
+  redirects are refused (`502`) on `/model/*`, `/git/*`, and `/api/graphql`,
+  while `/api/v3/*` rewrites same-origin `Location` to `/api/v3/...` and passes
+  through `302` redirects only to known GitHub signed-download hosts.
+- **Strict path safety**: `server.ts` and `domain/sessionProxy.ts` reject raw
+  paths with NUL/control chars, `\\`, `//`, dot segments (`/.`, `/..`), or
+  percent-encoded traversal (`%00`, `%2e`, `%2f`, `%5c`) before URL
+  normalization or routing.
+- **Secret holding & error redaction**: `sessionResolveCache` (with `410` epoch
+  guard and cross-cache invalidation) and `sessionProxy` both implement
+  `Holder`, exposing relay tokens, raw API keys, raw git tokens, and
+  `Basic base64(x-access-token:<gitToken>)` to `relaySecrets`; small
+  uncompressed JSON/text error responses (`>= 400`) are redacted before
+  forwarding.
 
 ## The upstream
 
@@ -606,6 +650,13 @@ the API (`ci-scope.mjs`).
 - `RELAY_ALLOW_LOOPBACK`: `true` or `false`, as the API's own: `true` lets a
   connection out go to this machine's loopback (development and tests, against
   a stub server); `false` or unset, never. Any other value refuses to start.
+- `RELAY_ANTHROPIC_URL`, `RELAY_OPENAI_URL`, `RELAY_GITHUB_GIT_URL`,
+  `RELAY_GITHUB_API_URL` (optional): override the pinned production upstream
+  origins (`https://api.anthropic.com`, `https://api.openai.com`,
+  `https://github.com`, `https://api.github.com`) for development and tests.
+  Refused at startup unless `RELAY_ALLOW_LOOPBACK=true` AND the URL is a clean
+  http/https loopback origin (`127.0.0.1`, `[::1]`, or `localhost`) with no
+  path, query, hash, or credentials.
 
 As it starts, the relay logs the address each door really listens on (for
 `HOST=localhost`, `127.0.0.1` or `[::1]`), at `info`. A configuration it

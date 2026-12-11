@@ -1,18 +1,23 @@
 import { createRelayApi } from './adapters/api/relayApi.js';
+import { createRunServer } from './adapters/mcp/runServer.js';
 import { openUpstream } from './adapters/mcp/upstream.js';
-import { createRunServer, runRoute } from './adapters/mcp/runServer.js';
 import { guardedFetch } from './adapters/net/guardedFetch.js';
+import { createProxyStream } from './adapters/net/proxyStream.js';
 import { runTokenCheck, sha256 } from './adapters/node/hasher.js';
 import { withHealth } from './adapters/node/health.js';
 import { BODY_MAX, createInternalDoor, internalRoute } from './adapters/node/internalDoor.js';
+import { createRunRouter } from './adapters/node/runRouter.js';
 import { serveRelay } from './adapters/node/server.js';
 import type { Clock, Holder, Log } from './application/ports.js';
 import { probe } from './application/probe.js';
 import { createReporter } from './application/reporter.js';
 import { createResolveCache } from './application/resolveCache.js';
 import { createRunDoor } from './application/runDoor.js';
+import { createSessionProxy } from './application/sessionProxy.js';
+import { createSessionResolveCache } from './application/sessionResolveCache.js';
 import type { RelayConfig } from './config.js';
 import { LIMITS } from './domain/limits.js';
+import { runDoorMaxBytes, runDoorRoute } from './domain/sessionProxy.js';
 
 // What the relay says as it starts, and why it could not: `main.ts` imports only this file,
 // `config.ts` and the logger.
@@ -88,10 +93,15 @@ export async function startRelay(
     maxBytes: LIMITS.messageBytes,
     timeoutMs: LIMITS.callMs,
   });
+  const proxyStream = createProxyStream({ allowLoopback: config.allowLoopback });
   const open = openUpstream(guarded);
   const api = createRelayApi({ apiUrl: config.apiUrl, secret: config.secret, log });
   const reporter = createReporter(api, clock, log);
   const cache = createResolveCache(api, clock, sha256);
+  const sessionCache = createSessionResolveCache(api, clock, sha256, {
+    onTokenEnded: (tokenHash) => cache.dropByHash(tokenHash),
+  });
+  const tokenCheck = runTokenCheck(config.secret);
   const door = createRunDoor({
     resolve: cache,
     open,
@@ -103,9 +113,20 @@ export async function startRelay(
   const run = createRunServer({
     door,
     hash: sha256,
-    tokenCheck: runTokenCheck(config.secret),
+    tokenCheck,
     clock,
     log,
+  });
+  const sessionProxy = createSessionProxy({
+    resolve: sessionCache,
+    proxyStream,
+    tokenCheck,
+    upstreams: config.upstreams,
+    log,
+  });
+  const runRouter = createRunRouter({
+    mcp: run.handle,
+    sessionProxy: sessionProxy.handle,
   });
   const internal = createInternalDoor({
     secret: config.secret,
@@ -113,7 +134,9 @@ export async function startRelay(
     log,
   });
   secrets.hold(cache);
+  secrets.hold(sessionCache);
   secrets.hold(door);
+  secrets.hold(sessionProxy);
   secrets.hold(internal);
   // Made before the doors listen, since their health checks read it.
   let stopped = false;
@@ -122,9 +145,9 @@ export async function startRelay(
     run: {
       host: config.host,
       port: config.runPort,
-      handle: withHealth(run.handle, stopping),
-      maxBytes: LIMITS.messageBytes,
-      route: runRoute,
+      handle: withHealth(runRouter, stopping),
+      maxBytes: runDoorMaxBytes,
+      route: runDoorRoute,
     },
     internal: {
       host: config.internalHost,
@@ -141,6 +164,7 @@ export async function startRelay(
     if (stopped) return;
     stopSweep = clock.after(SWEEP_EVERY_MS, () => {
       cache.sweep();
+      sessionCache.sweep();
       run
         .sweep()
         .catch((error: unknown) => log.error('a sweep of the sessions failed', { err: error }))

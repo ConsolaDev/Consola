@@ -6,6 +6,8 @@
 
 import { sql } from 'drizzle-orm';
 import {
+  bigint,
+  check,
   foreignKey,
   index,
   integer,
@@ -174,10 +176,14 @@ export const mcpCalls = pgTable(
 );
 
 /**
- * A run's token for the relay: its SHA-256 alone, never the token, one per session, and what the
- * run was given when it started, as JSON text (`{ factoryId, servers }`: each server's name, the
- * connection it resolved to and the tools it may call). It goes with its session. There is no
- * `revoked_at`: a session that ended is the revocation, which the relay hears as 410.
+ * A session's token for the relay: its SHA-256 alone, never the token, one per session, and what
+ * the run was given when it started, as JSON text (`{ factoryId, servers }`: `factoryId` null and
+ * `servers` empty for an interactive session with no factory; otherwise each server's name, the
+ * connection it resolved to and the tools it may call). For a session with a repository, the pinned
+ * GitHub installation and repository ids and the last narrowed git token minted for it (sealed
+ * under `SESSION_SECRETS_KEY`, never plain text) live beside it so repeat git resolves reuse the
+ * token without minting again. It goes with its session. There is no `revoked_at`: a session that
+ * ended is the revocation, which the relay hears as 410.
  */
 export const relayTokens = pgTable(
   'relay_token',
@@ -187,6 +193,10 @@ export const relayTokens = pgTable(
     tokenHash: text('token_hash').notNull(),
     servers: text('servers').notNull(),
     createdAt: at('created_at').notNull(),
+    gitInstallationId: bigint('git_installation_id', { mode: 'number' }),
+    gitRepositoryId: bigint('git_repository_id', { mode: 'number' }),
+    gitTokenSealed: text('git_token_sealed').$type<Sealed>(),
+    gitTokenExpiresAt: bigint('git_token_expires_at', { mode: 'number' }),
   },
   (table) => [
     primaryKey({ name: 'relay_token_pk', columns: [table.workspaceId, table.sessionId] }),
@@ -196,5 +206,13 @@ export const relayTokens = pgTable(
       columns: [table.sessionId],
       foreignColumns: [cloudSessions.id],
     }).onDelete('cascade'),
+    check(
+      'relay_token_git_pin_check',
+      sql`(${table.gitInstallationId} is null) = (${table.gitRepositoryId} is null)`,
+    ),
+    check(
+      'relay_token_git_token_check',
+      sql`(${table.gitTokenSealed} is null) = (${table.gitTokenExpiresAt} is null)`,
+    ),
   ],
 );

@@ -74,7 +74,7 @@ const LOOPBACK_V4 = new BlockList();
 LOOPBACK_V4.addSubnet('127.0.0.0', 8, 'ipv4');
 
 /** The names `http` may go to, with `allowLoopback`, as a URL's `hostname` spells them. */
-const LOOPBACK_NAMES = new Set(['127.0.0.1', '[::1]', 'localhost']);
+export const LOOPBACK_NAMES = new Set(['127.0.0.1', '[::1]', 'localhost']);
 
 export type Place = 'public' | 'loopback' | 'private';
 
@@ -135,17 +135,17 @@ export function placeOf(address: string, family: 4 | 6): Place {
   return NON_PUBLIC.check(address.split('%')[0] ?? address, 'ipv6') ? 'private' : 'public';
 }
 
-type Rule = { allows: (place: Place) => boolean; refusal: RefusalReason };
+export type GuardRule = { allows: (place: Place) => boolean; refusal: RefusalReason };
 
 /** The answers for a name, every one of which must keep the rule, or none is used. */
-function check(answers: Awaited<ReturnType<Lookup>>, rule: Rule): void {
+export function checkAddresses(answers: Awaited<ReturnType<Lookup>>, rule: GuardRule): void {
   if (answers.length === 0) throw codeError('ENOTFOUND');
   for (const { address, family } of answers) {
     if (!rule.allows(placeOf(address, family))) throw new Refused(rule.refusal);
   }
 }
 
-const systemLookup: Lookup = async (host) =>
+export const systemLookup: Lookup = async (host) =>
   (await dns.lookup(host, { all: true, verbatim: true })).map(({ address, family }) => ({
     address,
     family: family === 6 ? 6 : 4,
@@ -156,12 +156,12 @@ const systemLookup: Lookup = async (host) =>
  * address connected, for every new connection, and a name that resolves elsewhere between two
  * requests is checked again.
  */
-function connectLookup(lookup: Lookup, rule: Rule): LookupFunction {
+export function connectLookup(lookup: Lookup, rule: GuardRule): LookupFunction {
   return (hostname, options, callback) => {
     lookup(hostname).then(
       (answers) => {
         try {
-          check(answers, rule);
+          checkAddresses(answers, rule);
         } catch (error) {
           callback(error instanceof Error ? error : codeError('ENOTFOUND'), '');
           return;
@@ -190,7 +190,7 @@ function connectLookup(lookup: Lookup, rule: Rule): LookupFunction {
 }
 
 /** An error that says only its code, such as `ECONNREFUSED`. */
-function codeError(code: string): Error & { code: string } {
+export function codeError(code: string): Error & { code: string } {
   return Object.assign(new Error(code), { code });
 }
 
@@ -218,10 +218,10 @@ function search<T>(error: unknown, pick: (error: unknown) => T | undefined): T |
   return undefined;
 }
 
-const refusedIn = (error: unknown): Refused | undefined =>
+export const refusedIn = (error: unknown): Refused | undefined =>
   search(error, (each) => (each instanceof Refused ? each : undefined));
 
-const codeIn = (error: unknown): string | undefined =>
+export const codeIn = (error: unknown): string | undefined =>
   search(error, (each) => {
     const code = typeof each === 'object' && each !== null && 'code' in each ? each.code : null;
     return typeof code === 'string' && CODE.test(code) ? code : undefined;
@@ -293,7 +293,7 @@ function capped(
 }
 
 /** Statuses whose answer has no body. */
-const NO_BODY = new Set([204, 205, 304]);
+export const NO_BODY = new Set([204, 205, 304]);
 
 /**
  * The `fetch` every connection out of the relay goes through. Its two agents are never closed:
@@ -301,11 +301,11 @@ const NO_BODY = new Set([204, 205, 304]);
  */
 export function guardedFetch(options: GuardOptions): typeof fetch {
   const lookup = options.lookup ?? systemLookup;
-  const overHttps: Rule = {
+  const overHttps: GuardRule = {
     allows: (place) => place === 'public' || (options.allowLoopback && place === 'loopback'),
     refusal: 'private_address',
   };
-  const overHttp: Rule = { allows: (place) => place === 'loopback', refusal: 'not_https' };
+  const overHttp: GuardRule = { allows: (place) => place === 'loopback', refusal: 'not_https' };
   // A connection not made within undici's connect timeout (10 s) is a failure to reach the server.
   // HTTP/1.1 alone (undici offers HTTP/2 unless told not to), so no HTTP/2 frame parser faces a
   // server that may be hostile. At most `LIMITS.connectionsPerOrigin` connections to one origin:
@@ -326,7 +326,7 @@ export function guardedFetch(options: GuardOptions): typeof fetch {
     if (url.protocol === 'https:') {
       const host = url.hostname.replace(/^\[(.*)\]$/, '$1');
       const family = isIP(host);
-      if (family === 4 || family === 6) check([{ address: host, family }], overHttps);
+      if (family === 4 || family === 6) checkAddresses([{ address: host, family }], overHttps);
       return https;
     }
     if (url.protocol === 'http:' && options.allowLoopback && LOOPBACK_NAMES.has(url.hostname)) {

@@ -5,7 +5,7 @@ import { mayManageConnections } from '../domain/connections.js';
 import { checkModelKey, modelKeyBinding } from '../domain/modelKeys.js';
 import type { ModelKeyProblem, ModelKeyView } from '../domain/modelKeys.js';
 import type { BoundSealer } from './connectionPorts.js';
-import type { Clock, ModelKeyRow, ModelKeyStore } from './ports.js';
+import type { Clock, ModelKeyRead, ModelKeyRow, ModelKeyStore } from './ports.js';
 
 /*
  * A workspace's model keys: the API key its runners hand a harness's CLI, one per harness, so its
@@ -104,6 +104,19 @@ export function createModelKeys(ports: ModelKeyPorts) {
     async keyFor(workspaceId: string, harness: Harness): Promise<string | null> {
       const row = await store.get(workspaceId, harness);
       return row === null ? null : open(row);
+    },
+
+    /**
+     * The workspace's key for the harness, telling a missing key (`not_set`) apart from one that
+     * cannot be opened (`unavailable`: no `CONNECTION_SECRETS_KEY`, or sealed under another key).
+     * Like `keyFor`, it trusts `workspaceId`, which must come from the app's own records.
+     */
+    async readKeyFor(workspaceId: string, harness: Harness): Promise<ModelKeyRead> {
+      if (sealer === null) return { kind: 'unavailable' };
+      const row = await store.get(workspaceId, harness);
+      if (row === null) return { kind: 'not_set' };
+      const key = open(row);
+      return key === null ? { kind: 'unavailable' } : { kind: 'ok', key };
     },
 
     /**

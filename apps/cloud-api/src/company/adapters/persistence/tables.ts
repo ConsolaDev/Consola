@@ -542,6 +542,7 @@ export const runnerLeases = pgTable(
     gitTokenExpiresAt: bigint('git_token_expires_at', { mode: 'number' }),
     gitTokenSealed: text('git_token_sealed').$type<Sealed>(),
     gitTokenNumber: integer('git_token_number'),
+    relayTokenSealed: text('relay_token_sealed').$type<Sealed>(),
     agentRun: text('agent_run'),
   },
   (table) => [

@@ -1,4 +1,4 @@
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { RelayTokenStore } from '../../application/connectionPorts.js';
 import type { ResolvedServer } from '../../domain/mcpConnections.js';
 import type { RelayRun } from '../../domain/relay.js';
@@ -13,15 +13,19 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isStrings = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((each) => typeof each === 'string');
 
-/** What a run was given, from the row's JSON, or null when any of it does not parse. */
-function readServers(text: string): { factoryId: string; servers: ResolvedServer[] } | null {
+/** What a session/run was given, from the row's JSON, or null when any of it does not parse. */
+function readServers(text: string): { factoryId: string | null; servers: ResolvedServer[] } | null {
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch {
     return null;
   }
-  if (!isRecord(value) || typeof value.factoryId !== 'string' || !Array.isArray(value.servers)) {
+  if (
+    !isRecord(value) ||
+    (value.factoryId !== null && typeof value.factoryId !== 'string') ||
+    !Array.isArray(value.servers)
+  ) {
     return null;
   }
   const servers: ResolvedServer[] = [];
@@ -48,16 +52,27 @@ function readServers(text: string): { factoryId: string; servers: ResolvedServer
 function runOf(row: RelayTokenRow): RelayRun | null {
   const given = readServers(row.servers);
   if (given === null) return null;
-  return {
+  const gitPin =
+    row.gitInstallationId !== null && row.gitRepositoryId !== null
+      ? { installationId: row.gitInstallationId, repositoryId: row.gitRepositoryId }
+      : null;
+  const gitToken =
+    row.gitTokenSealed !== null && row.gitTokenExpiresAt !== null
+      ? { sealed: row.gitTokenSealed, expiresAt: row.gitTokenExpiresAt }
+      : null;
+  const run: RelayRun = {
     workspaceId: row.workspaceId,
     sessionId: row.sessionId,
     factoryId: given.factoryId,
     servers: given.servers,
     createdAt: row.createdAt.toISOString(),
   };
+  if (gitPin !== null) run.gitPin = gitPin;
+  if (gitToken !== null) run.gitToken = gitToken;
+  return run;
 }
 
-/** Runs' relay tokens on `relay_token`, by their hash alone. */
+/** Sessions' relay tokens on `relay_token`, by their hash alone. */
 export function createRelayTokenStore(db: Database): RelayTokenStore {
   return {
     async insert(run, tokenHash) {
@@ -67,6 +82,10 @@ export function createRelayTokenStore(db: Database): RelayTokenStore {
         tokenHash,
         servers: JSON.stringify({ factoryId: run.factoryId, servers: run.servers }),
         createdAt: new Date(run.createdAt),
+        gitInstallationId: run.gitPin?.installationId ?? null,
+        gitRepositoryId: run.gitPin?.repositoryId ?? null,
+        gitTokenSealed: run.gitToken?.sealed ?? null,
+        gitTokenExpiresAt: run.gitToken?.expiresAt ?? null,
       });
     },
 
@@ -85,6 +104,18 @@ export function createRelayTokenStore(db: Database): RelayTokenStore {
         const run = runOf(row);
         return run === null ? [] : [run];
       });
+    },
+
+    async saveGitCredential(workspaceId, sessionId, credential) {
+      await db
+        .update(relayTokens)
+        .set({
+          gitInstallationId: credential.installationId,
+          gitRepositoryId: credential.repositoryId,
+          gitTokenSealed: credential.tokenSealed,
+          gitTokenExpiresAt: credential.tokenExpiresAt,
+        })
+        .where(and(eq(relayTokens.workspaceId, workspaceId), eq(relayTokens.sessionId, sessionId)));
     },
   };
 }

@@ -7,10 +7,16 @@ import type {
   ResolveAnswer,
   ResolvePort,
   RunReach,
+  SessionReach,
+  SessionResolveAnswer,
+  SessionResolvePort,
+  SessionResolveTarget,
 } from '../../application/ports.js';
 import { isCredentialHeaders } from '../../domain/calls.js';
 import { LIMITS } from '../../domain/limits.js';
 import type { paths } from './apiContract.js';
+
+export type RelayApi = ResolvePort & SessionResolvePort;
 
 /**
  * The API's relay routes (`apps/cloud-api`, "The relay"), through an `openapi-fetch` client typed
@@ -35,6 +41,26 @@ const ANSWER_MAX_BYTES = 64 * 1024;
 const ID_MAX = 128;
 const URL_MAX = 2048;
 const UNTIL = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
+const REPOSITORY = /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}\/[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$/;
+const SECRET_VALUE = /^[\x21-\x7e]{1,8192}$/;
+const MODEL_RESOLVE_FIELDS = [
+  'apiKey',
+  'harness',
+  'sessionId',
+  'target',
+  'until',
+  'workspaceId',
+] as const;
+const GIT_RESOLVE_FIELDS = [
+  'expiresAt',
+  'repository',
+  'sessionId',
+  'target',
+  'token',
+  'until',
+  'workspaceId',
+] as const;
 const RESOLVE_FIELDS = [
   'connectionId',
   'factoryId',
@@ -52,10 +78,11 @@ const isObject = (value: unknown): value is object =>
 const isId = (value: unknown): value is string =>
   typeof value === 'string' && value !== '' && value.length <= ID_MAX;
 
-/** The resolve in `body`, read up to `ANSWER_MAX_BYTES` and strictly (`readReach`), or null. */
-async function reachOf(
+/** Reads a capped JSON body from an API response and parses it with `parse`, or null. */
+async function readCappedJson<T>(
   body: ReadableStream<Uint8Array> | null | undefined,
-): Promise<RunReach | null> {
+  parse: (value: unknown) => T | null,
+): Promise<T | null> {
   const reader = body?.getReader();
   if (reader === undefined) return null;
   const decoder = new TextDecoder();
@@ -72,11 +99,86 @@ async function reachOf(
       }
       text += decoder.decode(value, { stream: true });
     }
-    return readReach(JSON.parse(text + decoder.decode()));
+    return parse(JSON.parse(text + decoder.decode()));
   } catch {
     return null;
   }
 }
+
+/** The resolve in `body`, read up to `ANSWER_MAX_BYTES` and strictly (`readReach`), or null. */
+const reachOf = (body: ReadableStream<Uint8Array> | null | undefined): Promise<RunReach | null> =>
+  readCappedJson(body, readReach);
+
+/** Parses an ISO 8601 UTC timestamp strictly, or null. */
+function parseIsoUtc(value: unknown): number | null {
+  if (typeof value !== 'string' || !ISO_UTC.test(value)) return null;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/** Whether sorted keys match `expected` exactly. */
+function hasExactKeys(keys: readonly string[], expected: readonly string[]): boolean {
+  return keys.length === expected.length && keys.every((key, at) => key === expected[at]);
+}
+
+/** A session resolve answer (`RelayModelResolve | RelayGitResolve`), checked field by field. */
+function readSessionReach(
+  value: unknown,
+  expectedTarget: SessionResolveTarget,
+): SessionReach | null {
+  if (!isObject(value) || !('target' in value)) return null;
+  const sortedKeys = Object.keys(value).sort();
+  if (expectedTarget === 'model') {
+    if (!hasExactKeys(sortedKeys, MODEL_RESOLVE_FIELDS)) return null;
+    if (
+      !(
+        'sessionId' in value &&
+        'workspaceId' in value &&
+        'harness' in value &&
+        'apiKey' in value &&
+        'until' in value
+      )
+    ) {
+      return null;
+    }
+    const { target, sessionId, workspaceId, harness, apiKey, until } = value;
+    if (target !== 'model') return null;
+    if (!isId(sessionId) || !isId(workspaceId)) return null;
+    if (harness !== 'claude' && harness !== 'codex') return null;
+    if (typeof apiKey !== 'string' || !SECRET_VALUE.test(apiKey)) return null;
+    const untilMs = parseIsoUtc(until);
+    if (untilMs === null) return null;
+    return { target: 'model', sessionId, workspaceId, harness, apiKey, untilMs };
+  }
+  if (!hasExactKeys(sortedKeys, GIT_RESOLVE_FIELDS)) return null;
+  if (
+    !(
+      'sessionId' in value &&
+      'workspaceId' in value &&
+      'repository' in value &&
+      'token' in value &&
+      'expiresAt' in value &&
+      'until' in value
+    )
+  ) {
+    return null;
+  }
+  const { target, sessionId, workspaceId, repository, token, expiresAt, until } = value;
+  if (target !== 'git') return null;
+  if (!isId(sessionId) || !isId(workspaceId)) return null;
+  if (typeof repository !== 'string' || !REPOSITORY.test(repository)) return null;
+  if (typeof token !== 'string' || !SECRET_VALUE.test(token)) return null;
+  const expiresAtMs = parseIsoUtc(expiresAt);
+  const untilMs = parseIsoUtc(until);
+  if (expiresAtMs === null || untilMs === null) return null;
+  return { target: 'git', sessionId, workspaceId, repository, token, expiresAtMs, untilMs };
+}
+
+const sessionReachOf = (
+  body: ReadableStream<Uint8Array> | null | undefined,
+  expectedTarget: SessionResolveTarget,
+): Promise<SessionReach | null> =>
+  readCappedJson(body, (value) => readSessionReach(value, expectedTarget));
 
 /** A resolve's answer as the API's `RelayResolve` is, or null. */
 function readReach(value: unknown): RunReach | null {
@@ -131,13 +233,16 @@ export function createRelayApi(options: {
   secret: string;
   log: Log;
   timeoutMs?: number;
-}): ResolvePort {
+}): RelayApi {
   const timeoutMs = options.timeoutMs ?? API_CALL_TIMEOUT_MS;
   const client = createClient<paths>({ baseUrl: options.apiUrl });
-  const asRelay = () => ({
+  const asRelay = (callerSignal?: AbortSignal) => ({
     headers: { authorization: `Bearer ${options.secret}`, accept: 'application/json' },
     redirect: 'error' as const,
-    signal: AbortSignal.timeout(timeoutMs),
+    signal:
+      callerSignal === undefined
+        ? AbortSignal.timeout(timeoutMs)
+        : AbortSignal.any([callerSignal, AbortSignal.timeout(timeoutMs)]),
     parseAs: 'stream' as const,
   });
 
@@ -194,6 +299,40 @@ export function createRelayApi(options: {
         return { kind: 'unavailable' };
       }
       say('resolve', null);
+      return { kind: 'resolved', answer };
+    },
+
+    async resolveSession(token, target, signal): Promise<SessionResolveAnswer> {
+      let response: Response;
+      try {
+        ({ response } = await client.POST('/api/relay/session/resolve', {
+          body: { token, target },
+          ...asRelay(signal),
+        }));
+      } catch (error) {
+        say('session resolve', 'did not answer a session resolve', 'warn', { err: error });
+        return { kind: 'unavailable' };
+      }
+      if (response.status === 404 || response.status === 410) {
+        await response.body?.cancel().catch(() => undefined);
+        say('session resolve', null);
+        return { kind: response.status === 404 ? 'unknown' : 'ended' };
+      }
+      if (response.status !== 200) {
+        await response.body?.cancel().catch(() => undefined);
+        sayStatus('session resolve', response.status);
+        return { kind: 'unavailable' };
+      }
+      const answer = await sessionReachOf(response.body, target);
+      if (answer === null) {
+        say(
+          'session resolve',
+          'answered a session resolve with what is no session resolve',
+          'error',
+        );
+        return { kind: 'unavailable' };
+      }
+      say('session resolve', null);
       return { kind: 'resolved', answer };
     },
 

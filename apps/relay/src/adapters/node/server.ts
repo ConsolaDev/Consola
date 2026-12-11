@@ -4,6 +4,8 @@ import { REQUEST_ID_HEADER, inRequest, requestIdFrom } from '@consola/logging';
 import type { Log } from '../../application/ports.js';
 import { CannotListen } from '../../domain/doors.js';
 import type { DoorName } from '../../domain/doors.js';
+import { LIMITS } from '../../domain/limits.js';
+import { hasUnsafeRawPath } from '../../domain/sessionProxy.js';
 import { HEALTH_PATH } from './health.js';
 
 /**
@@ -42,7 +44,7 @@ export type Door = {
   host: string;
   port: number;
   handle: Handler;
-  maxBytes: number;
+  maxBytes: number | ((pathname: string) => number);
   route(path: string): string;
 };
 
@@ -139,10 +141,15 @@ function bodyOf(incoming: IncomingMessage, max: number): ReadableStream<Uint8Arr
   });
 }
 
-/** The web-standard request for `incoming`, or null when its target is no path. */
+/** The web-standard request for `incoming`, or null when its target is no safe path. */
 function requestOf(incoming: IncomingMessage, max: number, signal: AbortSignal): Request | null {
   const target = incoming.url ?? '';
   if (!target.startsWith('/')) return null;
+  const queryAt = target.indexOf('?');
+  const rawPath = queryAt === -1 ? target : target.slice(0, queryAt);
+  // Reject dot segments, backslashes, control chars, and encoded traversal BEFORE `new URL`
+  // can silently normalize them away.
+  if (hasUnsafeRawPath(rawPath)) return null;
   const headers = new Headers();
   for (const [name, value] of Object.entries(incoming.headers)) {
     if (value === undefined) continue;
@@ -150,9 +157,17 @@ function requestOf(incoming: IncomingMessage, max: number, signal: AbortSignal):
   }
   const method = incoming.method ?? 'GET';
   const init: RequestInit & { duplex?: 'half' } = { method, headers, signal };
+  const hasFramedBody =
+    incoming.headers['transfer-encoding'] !== undefined ||
+    (incoming.headers['content-length'] !== undefined &&
+      incoming.headers['content-length'].trim() !== '0');
   if (method !== 'GET' && method !== 'HEAD') {
-    init.body = bodyOf(incoming, max);
-    init.duplex = 'half';
+    if (hasFramedBody) {
+      init.body = bodyOf(incoming, max);
+      init.duplex = 'half';
+    } else {
+      incoming.resume();
+    }
   }
   try {
     return new Request(new URL(target, ORIGIN), init);
@@ -216,7 +231,7 @@ const DOOR_FIELD: Record<DoorName, string> = { 'run door': 'run', 'internal door
 
 /** A listener for one door. */
 function listenerFor(door: Door, name: DoorName, log: Log): Server {
-  return createServer((incoming, outgoing) => {
+  const server = createServer((incoming, outgoing) => {
     const started = performance.now();
     const asked = incoming.headers[REQUEST_ID_HEADER];
     const requestId = requestIdFrom(typeof asked === 'string' ? asked : undefined);
@@ -238,6 +253,9 @@ function listenerFor(door: Door, name: DoorName, log: Log): Server {
     }
     inRequest(requestId, () => serve(door, name, log, incoming, outgoing));
   });
+  // Allow long-running streaming responses and large git uploads (bounded by per-request timeouts).
+  server.requestTimeout = LIMITS.sessionProxyTimeoutMs;
+  return server;
 }
 
 /** Answers one request to `door`. */
@@ -248,8 +266,10 @@ function serve(
   incoming: IncomingMessage,
   outgoing: ServerResponse,
 ): void {
+  const path = (incoming.url ?? '').split('?')[0] ?? '';
+  const maxBytes = typeof door.maxBytes === 'function' ? door.maxBytes(path) : door.maxBytes;
   const declared = Number(incoming.headers['content-length'] ?? Number.NaN);
-  if (Number.isFinite(declared) && declared > door.maxBytes) {
+  if (Number.isFinite(declared) && declared > maxBytes) {
     // Nothing of the body is read; the connection goes with the answer.
     outgoing.writeHead(413, { 'content-type': 'text/plain', connection: 'close' });
     outgoing.end('The body is larger than the relay reads.');
@@ -259,7 +279,7 @@ function serve(
   outgoing.on('close', () => {
     if (!outgoing.writableFinished) hungUp.abort();
   });
-  const request = requestOf(incoming, door.maxBytes, hungUp.signal);
+  const request = requestOf(incoming, maxBytes, hungUp.signal);
   if (request === null) {
     outgoing.writeHead(400, { 'content-type': 'text/plain', connection: 'close' });
     outgoing.end('Bad request.');

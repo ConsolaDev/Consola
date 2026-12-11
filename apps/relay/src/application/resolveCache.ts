@@ -44,6 +44,8 @@ export type ResolveCache = ResolvePort &
      * sweep calls it (`SWEEP_EVERY_MS`).
      */
     sweep(): void;
+    /** Drops every cached MCP answer for a token whose hash ended on another route (e.g. 410). */
+    dropByHash(tokenHash: string): void;
     /** How many answers and 404s it keeps. */
     readonly size: number;
   };
@@ -171,6 +173,15 @@ export function createResolveCache(port: ResolvePort, clock: Clock, hash: Hasher
     },
     report: (calls) => port.report(calls),
     sweep,
+    dropByHash(tokenHash: string): void {
+      for (const key of [...kept.keys()]) {
+        const token = tokenOf(key);
+        if (hash(token) === tokenHash) {
+          endToken(token);
+          return;
+        }
+      }
+    },
     held: () => [
       ...[...kept].flatMap(([key, entry]) => [
         tokenOf(key),

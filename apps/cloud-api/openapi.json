@@ -4552,6 +4552,129 @@
         "additionalProperties": false,
         "description": "What a run token reaches on one server."
       },
+      "RelaySessionResolve": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/RelayModelResolve"
+          },
+          {
+            "$ref": "#/components/schemas/RelayGitResolve"
+          }
+        ],
+        "description": "A resolved session credential for the relay: either a model key or a git token."
+      },
+      "RelayModelResolve": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "enum": [
+              "model"
+            ]
+          },
+          "sessionId": {
+            "type": "string",
+            "description": "The cloud session."
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "harness": {
+            "type": "string",
+            "enum": [
+              "claude",
+              "codex"
+            ],
+            "description": "The session's agent harness."
+          },
+          "apiKey": {
+            "type": "string",
+            "description": "The workspace's model API key for `harness`. Never logged, and never sent to a runner or sandbox."
+          },
+          "until": {
+            "type": "string",
+            "description": "How long the relay may keep this answer, at most 60 seconds from now; then it asks again."
+          }
+        },
+        "required": [
+          "target",
+          "sessionId",
+          "workspaceId",
+          "harness",
+          "apiKey",
+          "until"
+        ],
+        "additionalProperties": false,
+        "description": "A cloud session's workspace model key for the relay to inject upstream."
+      },
+      "RelayGitResolve": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "enum": [
+              "git"
+            ]
+          },
+          "sessionId": {
+            "type": "string",
+            "description": "The cloud session."
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "repository": {
+            "type": "string",
+            "description": "The session's pinned GitHub repository, as `owner/name`."
+          },
+          "token": {
+            "type": "string",
+            "description": "A GitHub installation token narrowed to `repository`. Never logged, and never sent to a runner or sandbox."
+          },
+          "expiresAt": {
+            "type": "string",
+            "description": "When the GitHub installation token itself expires, as an ISO date."
+          },
+          "until": {
+            "type": "string",
+            "description": "How long the relay may keep this answer, at most 60 seconds from now and never past a minute before `expiresAt`."
+          }
+        },
+        "required": [
+          "target",
+          "sessionId",
+          "workspaceId",
+          "repository",
+          "token",
+          "expiresAt",
+          "until"
+        ],
+        "additionalProperties": false,
+        "description": "A cloud session's narrowed GitHub token for the relay to inject upstream."
+      },
+      "RelaySessionResolveRequest": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "The session's relay token, as its sandbox presented it to the relay."
+          },
+          "target": {
+            "type": "string",
+            "enum": [
+              "model",
+              "git"
+            ],
+            "description": "Which credential the relay is resolving for the session: `model` or `git`."
+          }
+        },
+        "required": [
+          "token",
+          "target"
+        ],
+        "additionalProperties": false,
+        "description": "Which session credential a relay token reaches."
+      },
       "RelayCalls": {
         "type": "object",
         "properties": {
@@ -20163,6 +20286,276 @@
           },
           "503": {
             "description": "The connection's key does not open (sealed under a key the app no longer has, or with no `CONNECTION_SECRETS_KEY`), so the connection reads `needs_reconnect`; or the database does not answer.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unavailable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/relay/session/resolve": {
+      "post": {
+        "summary": "A cloud session's model key or git token, for the relay",
+        "description": "The relay asks when a sandbox's model, git or GitHub API call misses its cache or passes `until`. Checked in order: the relay's secret before the body is read; the token is one the app made (`not_found`); its session is live (`starting` or `running`) and the token is under 12 hours old (`ended`); then the workspace's model key (`target: 'model'`) or narrowed GitHub installation token (`target: 'git'`).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RelaySessionResolveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The session credential for the relay to inject upstream.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelaySessionResolve"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A body of another shape.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No `Authorization: Bearer <RELAY_SECRET>`, another secret, or no relay configured.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "relay_refused"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A token the app did not make, no model key set for the session's harness, a session with no repository, or a repository not covered by the workspace's GitHub installations.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The session ended, its token is past its 12-hour cap, or its GitHub installation is no longer connected to the workspace. The relay drops what it kept for the token.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "ended"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A body over what the app reads.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "too_large"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON (`Content-Type: application/json`).",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unsupported_media_type"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The key does not open, the GitHub App or sealing key is not configured, GitHub did not answer, or the database does not answer.",
             "headers": {
               "Cache-Control": {
                 "schema": {

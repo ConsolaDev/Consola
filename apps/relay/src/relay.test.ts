@@ -7,6 +7,7 @@ import { memoryLog } from '@consola/logging/testing';
 import type { Clock } from './application/ports.js';
 import { CannotListen, SWEEP_EVERY_MS, relaySecrets, startRelay, systemClock } from './compose.js';
 import type { RunningRelay } from './compose.js';
+import { DEFAULT_SESSION_UPSTREAMS } from './config.js';
 import type { RelayConfig } from './config.js';
 import { LIMITS } from './domain/limits.js';
 import { canonicalToolsJson } from './domain/tools.js';
@@ -81,6 +82,7 @@ async function setUp(
     internalHost: '127.0.0.1',
     internalPort: 0,
     allowLoopback: true,
+    upstreams: DEFAULT_SESSION_UPSTREAMS,
   };
   // The logger scrubs every secret the relay holds, as `main.ts` makes it.
   const secrets = relaySecrets(config);
@@ -450,6 +452,7 @@ describe('the relay', () => {
       internalHost: '127.0.0.1',
       internalPort: relay.internalPort,
       allowLoopback: true,
+      upstreams: DEFAULT_SESSION_UPSTREAMS,
     };
     const failed: unknown = await startRelay(config, {
       log: memoryLog().log,

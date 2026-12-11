@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { RelayTokenStore } from '../../application/connectionPorts.js';
 import type { CloudSession } from '../../domain/cloudSession.js';
 import type { RelayRun } from '../../domain/relay.js';
+import { createSecretSealer } from '../sealing/secretSealer.js';
 import { createCloudSessionStore } from './cloudSessions.js';
 import { relayTokens } from './connectionTables.js';
 import type { Database } from './database.js';
@@ -104,5 +105,47 @@ describe('the relay token store', () => {
     expect(await store.findByHash(`s2-${HASH}`)).toBeNull();
     expect(await store.findByHash(`s3-${HASH}`)).toBeNull();
     expect(await store.findForSessions(['s1', 's2', 's3'])).toEqual([]);
+  });
+
+  it('keeps an interactive session token with null factoryId, optional git pin, and saved sealed git credential', async () => {
+    const sealer = createSecretSealer(Buffer.alloc(32, 5).toString('base64'));
+    const rawGitToken = 'ghs_sprocket_store_test_token';
+    const sealed = sealer.seal(rawGitToken);
+    const interactive: RelayRun = {
+      workspaceId: W,
+      sessionId: 's1',
+      factoryId: null,
+      servers: [],
+      createdAt: '2026-11-29T10:00:00.000Z',
+      gitPin: { installationId: 11, repositoryId: 101 },
+    };
+    await store.insert(interactive, HASH);
+    expect(await store.findByHash(HASH)).toEqual(interactive);
+
+    await store.saveGitCredential(W, 's1', {
+      installationId: 11,
+      repositoryId: 101,
+      tokenSealed: sealed,
+      tokenExpiresAt: 1_795_003_600,
+    });
+    expect(await store.findByHash(HASH)).toEqual({
+      ...interactive,
+      gitToken: { sealed, expiresAt: 1_795_003_600 },
+    });
+
+    // Scoped by workspaceId: another workspace cannot overwrite s1's row.
+    await store.saveGitCredential('other-workspace', 's1', {
+      installationId: 99,
+      repositoryId: 999,
+      tokenSealed: sealer.seal('ghs_other'),
+      tokenExpiresAt: 1_795_009_999,
+    });
+    expect((await store.findByHash(HASH))?.gitPin).toEqual({
+      installationId: 11,
+      repositoryId: 101,
+    });
+
+    const rows = await db.select().from(relayTokens);
+    expect(JSON.stringify(rows)).not.toContain(rawGitToken);
   });
 });
