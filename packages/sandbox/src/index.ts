@@ -10,7 +10,14 @@ export {
 } from './domain/capabilities';
 export { isSandboxError, SandboxError, type SandboxErrorCode } from './domain/errors';
 export type { Command, CommandResult, CreateSandboxOptions, ExposedPort } from './domain/sandbox';
-export { PORT_HEADERS_MAX } from './domain/rules';
+export {
+  FORBIDDEN_SANDBOX_ENV_NAMES,
+  PORT_HEADERS_MAX,
+  RAW_CREDENTIAL_PATTERNS,
+  type RawCredentialPattern,
+  rawCredentialKind,
+  sandboxFileCredentialProblem,
+} from './domain/rules';
 export type {
   ProviderCommand,
   ProviderKeepAlive,

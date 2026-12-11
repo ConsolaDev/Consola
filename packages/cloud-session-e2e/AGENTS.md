@@ -41,12 +41,13 @@ sandbox provider. Each of its cases starts:
   none;
 - loopback stand-ins (`src/standInGitHub.ts`) for the upstream services
   `cloud-api` and `apps/relay` call:
-  - GitHub REST API (`GITHUB_API_URL` and `RELAY_GITHUB_API_URL`): answers the
-    calls the pool makes (`GET /installation/repositories`,
+  - GitHub REST & GraphQL API (`GITHUB_API_URL` and `RELAY_GITHUB_API_URL`):
+    answers the calls the pool makes (`GET /installation/repositories`,
     `GET /app/installations/:id`, `POST /app/installations/:id/access_tokens`
     with a made-up `ghs_` token for GitHub's hour or `tokenLifetimeMs`), plus
-    `GET /repos/sprocket/catalog-portal/pulls` verifying `Bearer <minted
-    session token>` for proxied GitHub REST calls;
+    `GET /repos/sprocket/catalog-portal/pulls` and `POST /graphql` verifying
+    `Bearer <minted session token>` for proxied GitHub REST and `gh` GraphQL
+    calls;
   - Git Smart HTTP (`RELAY_GITHUB_GIT_URL`, on its own loopback port):
     `GET /sprocket/catalog-portal.git/info/refs?service=git-upload-pack`
     verifying `Authorization: Basic base64(x-access-token:<minted session
@@ -54,21 +55,29 @@ sandbox provider. Each of its cases starts:
   - Anthropic Messages API (`startStandInAnthropic`, `RELAY_ANTHROPIC_URL`):
     `POST /v1/messages` verifying `x-api-key: <MODEL_KEY>` and no
     `Authorization` header, so the test verifies `apps/relay` injects the
-    workspace's model key and strips the session relay token upstream.
+    workspace's Claude model key and strips the session relay token upstream;
+  - OpenAI Responses API (`startStandInOpenAI`, `RELAY_OPENAI_URL`):
+    `POST /v1/responses` (JSON or SSE) verifying
+    `Authorization: Bearer <CODEX_MODEL_KEY>` and no `x-api-key` header, so the
+    test verifies `apps/relay` injects the workspace's Codex model key and
+    strips the session relay token upstream;
+  - Runner API tap (`startRunnerApiTap`), a transparent loopback proxy between
+    each runner and `cloud-api` capturing every `/api/runner/*` HTTP response
+    header and body.
   Every stand-in keeps every token minted (`mints`), every accepted proxied
-  call (`restCalls`, `gitCalls`, `calls`), and every call refused (`refused`);
-  after each case none may have refused anything;
+  call (`restCalls`, `graphqlCalls`, `gitCalls`, `calls`), and every call
+  refused (`refused`); after each case none may have refused anything;
 - the runner over local sandboxes (`@consola/runner`'s
   `src/testing/localRunner.ts`, on its `localProvider.ts`), with
-  `--api-url` the app's origin and `CONSOLA_RUNNER_SECRET` alone of its
-  variables, whose sandboxes are processes of the host's session command over
-  a replayed Claude (`@consola/host`'s `src/testing/replaySession.ts`, which
-  the test names in `CONSOLA_TEST_SESSION_HOST`), made in a short folder of the
-  test's own (the runner's `TMPDIR`), so the test can read what the runner
-  wrote into one. Each session's claim brings only its relay address and
-  per-session bearer token (`CONSOLA_RELAY_URL`, `CONSOLA_RELAY_TOKEN`), while
-  the model key and minted GitHub tokens stay behind `cloud-api` and
-  `apps/relay`.
+  `--api-url` pointed at `runnerTap.url` (which proxies to `cloud-api`) and
+  `CONSOLA_RUNNER_SECRET` alone of its variables, whose sandboxes are processes
+  of the host's session command over a replayed Claude (`@consola/host`'s
+  `src/testing/replaySession.ts`, which the test names in
+  `CONSOLA_TEST_SESSION_HOST`), made in a short folder of the test's own (the
+  runner's `TMPDIR`), so the test can read what the runner wrote into one. Each
+  session's claim brings only its relay address and per-session bearer token
+  (`CONSOLA_RELAY_URL`, `CONSOLA_RELAY_TOKEN`), while the model keys and minted
+  GitHub tokens stay behind `cloud-api` and `apps/relay`.
 
 **Signing a person in without Google.** Each case starts the app three times
 on its folder, since PGlite takes one process per folder:
@@ -149,11 +158,27 @@ second case runs with the stand-in's tokens lasting 62 seconds (under
 and GitHub REST calls through `apps/relay` using the same
 `CONSOLA_RELAY_TOKEN` transparently rotate to a newly minted GitHub token
 upstream without ever writing a token into the sandbox, and every minted token
-and the relay token stay out of every log and answer ("No real credential"). A
-case names what it changes with `itOn` (the lease, the tokens' lifetime, what
-the first runner's sandboxes run and where they are), which `beforeEach` reads
-by the case's name; every other case runs on the app's defaults, GitHub's hour
-and `simple` in sandboxes of the runner's own.
+and the relay token stay out of every log, runner response, and answer ("No
+real credential"). The third case is an adversarial isolation and leak audit
+running on `STAND_IN_HOST` with both workspace keys configured in realistic
+shapes (`sk-ant-api03-...` for Claude and `sk-proj-...` for Codex): for a
+Claude session and then a Codex session on the same workspace, it recursively
+scans every file in each sandbox folder (`assertNoSecretsInSandboxDir`) and its
+environment variables against raw, URL-encoded, base64, JSON-escaped, and Git
+`Basic` base64 forms of both model keys and every minted GitHub token; proves
+allowed model (`POST /model/claude/v1/messages`, `POST /model/codex/v1/responses`
+JSON and SSE), Git Smart HTTP, GitHub REST, and GitHub GraphQL (`POST
+/api/graphql` with `Authorization: token ...`) calls inject upstream
+credentials without leaking the relay token; proves cross-harness (`403`) and
+cross-repo (`403`) requests are refused without reaching upstream; proves
+stopping each session immediately revokes its token on `POST
+/api/relay/session/resolve` (`410 { error: 'ended' }` for both `target: 'model'`
+and `target: 'git'`); and proves neither model key nor any minted GitHub token
+appears in any captured `/api/runner/*` response or process log. A case names
+what it changes with `itOn` (the lease, the tokens' lifetime, what the first
+runner's sandboxes run and where they are), which `beforeEach` reads by the
+case's name; every other case runs on the app's defaults, GitHub's hour and
+`simple` in sandboxes of the runner's own.
 
 **A session outlives its runner** ("Cloud · Design: Shared runner pools",
 "Leases and takeover",
@@ -290,33 +315,37 @@ it no more. Like the gateway's case, it needs `*.localhost` to resolve.
   `src/testing/machine.ts`). After each case, every fake CLI's recorded call
   must have seen that machine's home and no config folder.
 - **No real credential.** Every secret is made by the test or is a stand-in,
-  and none may show in what the app (each of its runs), the relay, the gateway
-  or any runner printed (one a case stopped or killed, and the one that took
-  its session over), nor in any entry logged where the conversation client runs
-  (the client's fibers and the test's, each entry kept whole as JSON: its
-  message parts, its cause and its annotations): the pool's token, the relay's
-  secret, each session's relay token, the workspace's model key, every token
-  the stand-in GitHub minted (rotated ones too), the auth secret, the gateway's
-  secret, the pass key, the session secrets key, the connection secrets key,
-  the GitHub App's client secret and private key, the person's session token
-  and every pass, the client's included. None but the person's session token
-  and passes may show in what the app answered the person either (every body
-  `askApp` read: a session, its record, its options, the model key's view): the
-  model key and git tokens never enter the runner or sandbox. The processes it
-  starts get none of the runner's secret variables (`RUNNER_SECRET_VARIABLES`:
-  its token, an E2B key), none of the variables it no longer reads
-  (`NO_LONGER_READ`: a git token, an API key), both of which the runner's
-  `localProvider.ts` hands on, and no `CONSOLA_` setting from the developer's
-  shell, only the test's stand-ins. Fixtures use Acme, Sprocket and the
-  `sprocket` org.
+  and none (in raw, URL-encoded, base64, JSON-escaped, or Git `Basic` base64
+  form via `encodedFormsOf`) may show in what the app (each of its runs), the
+  relay, the gateway or any runner printed (one a case stopped or killed, and
+  the one that took its session over), nor in any entry logged where the
+  conversation client runs (the client's fibers and the test's, each entry kept
+  whole as JSON: its message parts, its cause and its annotations): the pool's
+  token, the relay's secret, each session's relay token, both workspace model
+  keys (`MODEL_KEY` and `CODEX_MODEL_KEY`), every token the stand-in GitHub
+  minted (rotated ones too), the auth secret, the gateway's secret, the pass
+  key, the session secrets key, the connection secrets key, the GitHub App's
+  client secret and private key, the person's session token and every pass, the
+  client's included. None but the person's session token and passes may show in
+  what the app answered the person (`answeredBodies`), none but each session's
+  relay token may show in any captured `/api/runner/*` HTTP response
+  (`runnerTap`), and neither model key nor any minted GitHub token may appear
+  in any file, symlink, or environment variable inside any sandbox directory
+  (`assertNoSecretsInSandboxDir`). The processes it starts get none of the
+  runner's secret variables (`RUNNER_SECRET_VARIABLES`: its token, an E2B key),
+  none of the variables it no longer reads (`NO_LONGER_READ`: a git token, an
+  API key), both of which the runner's `localProvider.ts` hands on, and no
+  `CONSOLA_` setting from the developer's shell, only the test's stand-ins.
+  Fixtures use Acme, Sprocket and the `sprocket` org.
 - **Nothing is left running.** A case ends its sandboxes, every runner, the
-  relay, the app, the stand-in GitHub (REST + Git), and the stand-in Anthropic
-  API, and the teardown kills whatever a failed case left: every runner it
-  started, the processes below them, and every process group the sandboxes on
-  the root recorded (`sandbox.json`'s `pids` and `hostPid`: a sandbox's
-  commands outlive the runner that started them). The test reads only those
-  numbers and ids from a sandbox's record, which holds its variables, the
-  session relay token among them.
+  runner API tap, the relay, the app, the stand-in GitHub (REST + GraphQL +
+  Git), the stand-in Anthropic API, and the stand-in OpenAI API, and the
+  teardown kills whatever a failed case left: every runner it started, the
+  processes below them, and every process group the sandboxes on the root
+  recorded (`sandbox.json`'s `pids` and `hostPid`: a sandbox's commands outlive
+  the runner that started them). The test reads only those numbers and ids from
+  a sandbox's record, which holds its variables, the session relay token among
+  them.
 - **It uses the host's and the runner's testing rings by path**, as
   `@consola/conversation-ui`'s browser tests use the host's; `packages/host/AGENTS.md`
   ("The rings") and `apps/runner/AGENTS.md` ("Tests") list what it

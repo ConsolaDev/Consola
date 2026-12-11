@@ -14,6 +14,8 @@
  *   - `GET /repos/sprocket/catalog-portal/pulls`, with a session token it minted (`Bearer`):
  *     records the call and returns a made-up pull request list, so the test verifies GitHub REST
  *     API requests proxied through `apps/relay`.
+ *   - `POST /graphql`, with a session token it minted (`Bearer`): records the call and returns a
+ *     made-up GraphQL response, verifying `gh` GraphQL requests proxied through `apps/relay`.
  * - Git Smart HTTP (`RELAY_GITHUB_GIT_URL`), on its own loopback port:
  *   - `GET /sprocket/catalog-portal.git/info/refs?service=git-upload-pack`, with Basic auth
  *     `x-access-token:<minted session token>`: records the call and returns a Git Smart HTTP
@@ -21,8 +23,15 @@
  * - Anthropic Messages API (`startStandInAnthropic`, `RELAY_ANTHROPIC_URL`), on its own loopback
  *   port:
  *   - `POST /v1/messages`, with `x-api-key: <expectedApiKey>` and no `authorization` header:
- *     records the call and returns a stub message response, verifying model requests proxied
+ *     records the call and returns a stub message response, verifying Claude model requests proxied
  *     through `apps/relay` inject the workspace's model key and leak no relay token upstream.
+ * - OpenAI Responses API (`startStandInOpenAI`, `RELAY_OPENAI_URL`), on its own loopback port:
+ *   - `POST /v1/responses`, with `authorization: Bearer <expectedApiKey>` and no `x-api-key`
+ *     header: records the call and returns a stub JSON or SSE response, verifying Codex model
+ *     requests proxied through `apps/relay` inject the workspace's Codex key and leak no relay
+ *     token upstream.
+ * - Runner API tap (`startRunnerApiTap`), a transparent loopback HTTP proxy between the runner and
+ *   `cloud-api` that captures every `/api/runner/*` HTTP response header and body for secret checks.
  *
  * Every refusal is kept (`refused`), and so is every token minted (`mints`), for the test's
  * secret check. Every id and token is made up.
@@ -30,8 +39,8 @@
 import { generateKeyPairSync, randomBytes, verify } from 'node:crypto';
 import type { KeyObject } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
+import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 
 /** The installation of Consola's GitHub App the workspace holds: `sprocket`'s. */
@@ -99,6 +108,15 @@ export type StandInRestCall = {
   readonly headers: Readonly<Record<string, string | string[] | undefined>>;
 };
 
+/** A GitHub GraphQL API call proxied through the relay and accepted by the stand-in. */
+export type StandInGraphqlCall = {
+  readonly method: string;
+  readonly pathname: string;
+  readonly token: string;
+  readonly headers: Readonly<Record<string, string | string[] | undefined>>;
+  readonly body: string;
+};
+
 /** A Git Smart HTTP call proxied through the relay and accepted by the stand-in. */
 export type StandInGitCall = {
   readonly method: string;
@@ -118,6 +136,8 @@ export type StandInGitHub = {
   readonly mints: readonly StandInMint[];
   /** Every proxied GitHub REST API call accepted, in order. */
   readonly restCalls: readonly StandInRestCall[];
+  /** Every proxied GitHub GraphQL API call accepted, in order. */
+  readonly graphqlCalls: readonly StandInGraphqlCall[];
   /** Every proxied Git Smart HTTP call accepted, in order. */
   readonly gitCalls: readonly StandInGitCall[];
   /** Every call either server refused, as `<method> <path> <status>`. */
@@ -140,6 +160,40 @@ export type StandInAnthropic = {
   readonly calls: readonly StandInAnthropicCall[];
   /** Every call it refused, as `<method> <path> <status>`. */
   readonly refused: readonly string[];
+  readonly close: () => Promise<void>;
+};
+
+/** A proxied OpenAI API call accepted by the stand-in. */
+export type StandInOpenAICall = {
+  readonly method: string;
+  readonly pathname: string;
+  readonly headers: Readonly<Record<string, string | string[] | undefined>>;
+  readonly body: string;
+};
+
+export type StandInOpenAI = {
+  /** Its origin, for `RELAY_OPENAI_URL`. */
+  readonly url: string;
+  /** Every accepted request, in order. */
+  readonly calls: readonly StandInOpenAICall[];
+  /** Every call it refused, as `<method> <path> <status>`. */
+  readonly refused: readonly string[];
+  readonly close: () => Promise<void>;
+};
+
+/** One HTTP response captured between the runner and `cloud-api`. */
+export type CapturedRunnerResponse = {
+  readonly method: string;
+  readonly path: string;
+  readonly status: number;
+  readonly headers: Readonly<Record<string, string | string[] | undefined>>;
+  readonly body: string;
+};
+
+/** A transparent loopback HTTP proxy capturing every `/api/runner/*` response. */
+export type RunnerApiTap = {
+  readonly url: string;
+  readonly responses: readonly CapturedRunnerResponse[];
   readonly close: () => Promise<void>;
 };
 
@@ -279,6 +333,7 @@ export const startStandInGitHub = async (
   };
   const mints: StandInMint[] = [];
   const restCalls: StandInRestCall[] = [];
+  const graphqlCalls: StandInGraphqlCall[] = [];
   const gitCalls: StandInGitCall[] = [];
   const refused: string[] = [];
 
@@ -376,6 +431,20 @@ export const startStandInGitHub = async (
       ]);
     }
 
+    if (method === 'POST' && pathname === '/graphql') {
+      if (!isSessionMint(bearer)) return badCredentials();
+      graphqlCalls.push({
+        method,
+        pathname,
+        token: bearer,
+        headers: { ...request.headers },
+        body: text,
+      });
+      return answer(request, response, 200, {
+        data: { repository: { nameWithOwner: STAND_IN_REPOSITORY.fullName } },
+      });
+    }
+
     return notFound();
   };
 
@@ -433,6 +502,7 @@ export const startStandInGitHub = async (
     app,
     mints,
     restCalls,
+    graphqlCalls,
     gitCalls,
     refused,
     close: async () => {
@@ -494,6 +564,161 @@ export const startStandInAnthropic = async (expectedApiKey: string): Promise<Sta
     url: `http://127.0.0.1:${address.port}`,
     calls,
     refused,
+    close: () =>
+      new Promise<void>((done) => {
+        server.closeAllConnections();
+        server.close(() => done());
+      }),
+  };
+};
+
+/**
+ * Starts a loopback stand-in for OpenAI's Responses API (`RELAY_OPENAI_URL`): accepts only
+ * `POST /v1/responses` carrying `authorization: Bearer <expectedApiKey>` and no `x-api-key`
+ * header, returning SSE when `accept` asks for `text/event-stream` and JSON otherwise, so the test
+ * verifies `apps/relay` injects the workspace's Codex model key and strips the relay token.
+ */
+export const startStandInOpenAI = async (expectedApiKey: string): Promise<StandInOpenAI> => {
+  const calls: StandInOpenAICall[] = [];
+  const refused: string[] = [];
+
+  const server = createServer((request, response) => {
+    const chunks: Buffer[] = [];
+    request.on('data', (chunk: Buffer) => chunks.push(chunk));
+    request.on('end', () => {
+      const { pathname } = new URL(request.url ?? '/', 'http://openai.invalid');
+      const method = request.method ?? 'GET';
+      const body = Buffer.concat(chunks).toString('utf8');
+      const respondJson = (status: number, json: unknown) => {
+        if (status >= 400) refused.push(`${method} ${request.url ?? '?'} ${status}`);
+        response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
+        response.end(JSON.stringify(json));
+      };
+      if (method !== 'POST' || pathname !== '/v1/responses') {
+        return respondJson(404, { error: { type: 'not_found_error', message: 'Not Found' } });
+      }
+      if (request.headers['x-api-key'] !== undefined) {
+        return respondJson(400, {
+          error: { type: 'invalid_request_error', message: 'Unexpected x-api-key header' },
+        });
+      }
+      if (request.headers.authorization !== `Bearer ${expectedApiKey}`) {
+        return respondJson(401, {
+          error: { type: 'authentication_error', message: 'Invalid Authorization header' },
+        });
+      }
+      calls.push({ method, pathname, headers: { ...request.headers }, body });
+      if ((request.headers.accept ?? '').includes('text/event-stream')) {
+        response.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
+        response.end(
+          'event: response.completed\ndata: {"id":"resp_sprocket_e2e_1","status":"completed"}\n\n',
+        );
+        return;
+      }
+      return respondJson(200, {
+        id: 'resp_sprocket_e2e_1',
+        object: 'response',
+        status: 'completed',
+        output_text: 'proxied via relay',
+      });
+    });
+  });
+
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const address = server.address();
+  if (address === null || typeof address === 'string') {
+    throw new Error('The stand-in OpenAI API listens on no port.');
+  }
+  return {
+    url: `http://127.0.0.1:${address.port}`,
+    calls,
+    refused,
+    close: () =>
+      new Promise<void>((done) => {
+        server.closeAllConnections();
+        server.close(() => done());
+      }),
+  };
+};
+
+/**
+ * Starts a transparent loopback HTTP proxy in front of `cloud-api` on `targetPort` for runners,
+ * recording every `/api/runner/*` HTTP response header and body so tests can prove no upstream
+ * model key or minted GitHub token ever crosses the runner API wire.
+ */
+export const startRunnerApiTap = async (targetPort: number): Promise<RunnerApiTap> => {
+  const responses: CapturedRunnerResponse[] = [];
+
+  const server = createServer((request, response) => {
+    const method = request.method ?? 'GET';
+    const path = request.url ?? '/';
+    const forwardHeaders: OutgoingHttpHeaders = {
+      ...request.headers,
+      host: `127.0.0.1:${targetPort}`,
+    };
+    const upstream = httpRequest(
+      {
+        hostname: '127.0.0.1',
+        port: targetPort,
+        method,
+        path,
+        headers: forwardHeaders,
+        agent: false,
+      },
+      (upstreamRes) => {
+        const chunks: Buffer[] = [];
+        upstreamRes.on('data', (chunk: Buffer) => chunks.push(chunk));
+        upstreamRes.on('end', () => {
+          const bodyBuffer = Buffer.concat(chunks);
+          const status = upstreamRes.statusCode ?? 502;
+          responses.push({
+            method,
+            path,
+            status,
+            headers: { ...upstreamRes.headers },
+            body: bodyBuffer.toString('utf8'),
+          });
+          if (response.destroyed || response.writableEnded) return;
+          const replyHeaders: OutgoingHttpHeaders = {};
+          for (const [name, value] of Object.entries(upstreamRes.headers)) {
+            const lower = name.toLowerCase();
+            if (lower === 'transfer-encoding' || lower === 'content-length') continue;
+            if (value !== undefined) replyHeaders[name] = value;
+          }
+          if (status === 204 || status === 304) {
+            response.writeHead(status, replyHeaders);
+            response.end();
+            return;
+          }
+          replyHeaders['content-length'] = String(bodyBuffer.byteLength);
+          response.writeHead(status, replyHeaders);
+          response.end(bodyBuffer);
+        });
+      },
+    );
+    response.on('close', () => {
+      if (!response.writableEnded) upstream.destroy();
+    });
+    upstream.on('error', () => {
+      if (response.destroyed || response.writableEnded) return;
+      if (!response.headersSent) {
+        response.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
+        response.end('Bad gateway');
+      } else {
+        response.destroy();
+      }
+    });
+    request.pipe(upstream);
+  });
+
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const address = server.address();
+  if (address === null || typeof address === 'string') {
+    throw new Error('The runner API tap listens on no port.');
+  }
+  return {
+    url: `http://127.0.0.1:${address.port}`,
+    responses,
     close: () =>
       new Promise<void>((done) => {
         server.closeAllConnections();

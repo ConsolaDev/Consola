@@ -9,9 +9,63 @@ import type { Command, CreateSandboxOptions } from './sandbox';
 /** An environment variable's name, as POSIX shells and `env` accept it. */
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
+/**
+ * Environment variable names that carry raw upstream model keys or GitHub tokens (or paths to
+ * them), which must never enter a sandbox: model, git and GitHub calls go through the relay.
+ * Checked case-insensitively.
+ */
+export const FORBIDDEN_SANDBOX_ENV_NAMES = [
+  'ANTHROPIC_API_KEY',
+  'OPENAI_API_KEY',
+  'GIT_TOKEN',
+  'GH_TOKEN',
+  'GITHUB_TOKEN',
+  'GITHUB_ENTERPRISE_TOKEN',
+  'CONSOLA_GIT_TOKEN_FILE',
+  'CONSOLA_GH_TOKEN_FILE',
+] as const;
+
+const FORBIDDEN_SANDBOX_ENV_NAME_SET: ReadonlySet<string> = new Set(FORBIDDEN_SANDBOX_ENV_NAMES);
+
+export interface RawCredentialPattern {
+  readonly kind: string;
+  readonly pattern: RegExp;
+}
+
+/**
+ * Formats of raw upstream model keys and GitHub tokens that must never enter a sandbox in an
+ * environment variable or written file. Specific enough not to match random relay tokens or
+ * short documentation mentions.
+ */
+export const RAW_CREDENTIAL_PATTERNS: readonly RawCredentialPattern[] = [
+  { kind: 'Anthropic API key', pattern: /sk-ant-[A-Za-z0-9_-]{12,}/ },
+  { kind: 'OpenAI API key', pattern: /sk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{12,}/ },
+  { kind: 'OpenAI API key', pattern: /sk-[A-Za-z0-9]{16,}T3BlbkFJ[A-Za-z0-9]{16,}/ },
+  { kind: 'GitHub token', pattern: /gh[psou]_[A-Za-z0-9_]{12,}/ },
+  { kind: 'GitHub fine-grained token', pattern: /github_pat_[A-Za-z0-9_]{12,}/ },
+] as const;
+
+/** The kind of raw upstream credential found in `value`, or null when none matches. */
+export function rawCredentialKind(value: string): string | null {
+  for (const { kind, pattern } of RAW_CREDENTIAL_PATTERNS) {
+    if (pattern.test(value)) return kind;
+  }
+  return null;
+}
+
 const quoted = (value: unknown): string => JSON.stringify(value) ?? String(value);
 
 const hasNul = (value: string): boolean => value.includes('\u0000');
+
+function normalizeAbsolutePath(path: string): string {
+  const parts: string[] = [];
+  for (const part of path.split('/')) {
+    if (part === '' || part === '.') continue;
+    if (part === '..') parts.pop();
+    else parts.push(part);
+  }
+  return `/${parts.join('/')}`;
+}
 
 export function templateProblem(template: unknown): string | null {
   if (typeof template !== 'string' || template.trim() === '') {
@@ -29,9 +83,16 @@ export function envProblem(env: unknown): string | null {
     if (!ENV_NAME.test(name)) {
       return `${quoted(name)} is not a variable name: use letters, digits and _, not starting with a digit.`;
     }
+    if (FORBIDDEN_SANDBOX_ENV_NAME_SET.has(name.toUpperCase())) {
+      return `Environment variable "${name}" cannot be passed into a sandbox: model keys and GitHub tokens must stay behind the relay.`;
+    }
     if (typeof value !== 'string') return `The variable ${name} needs a string value.`;
     if (hasNul(value)) {
       return `The variable ${name} holds a NUL character, which no program can receive.`;
+    }
+    const credential = rawCredentialKind(value);
+    if (credential !== null) {
+      return `Environment variable "${name}" looks like a raw ${credential}: model keys and GitHub tokens must stay behind the relay.`;
     }
   }
   return null;
@@ -74,6 +135,30 @@ export function pathProblem(path: unknown): string | null {
     return `${quoted(path)} is not an absolute path. Paths in a sandbox start with /.`;
   }
   if (hasNul(path)) return `The path ${quoted(path)} holds a NUL character.`;
+  return null;
+}
+
+const FORBIDDEN_CREDENTIAL_PATH_SUFFIXES = ['/.codex/auth.json', '/.claude/.credentials.json'];
+
+/**
+ * Refuses writing credential files or raw upstream credentials into a sandbox. A refusal names
+ * only the path and credential kind, never the file contents.
+ */
+export function sandboxFileCredentialProblem(path: string, bytes: Uint8Array): string | null {
+  const normalized = normalizeAbsolutePath(path);
+  const basename = normalized.slice(normalized.lastIndexOf('/') + 1);
+  if (
+    basename === 'git-token' ||
+    basename.startsWith('git-token.') ||
+    FORBIDDEN_CREDENTIAL_PATH_SUFFIXES.some((suffix) => normalized.endsWith(suffix))
+  ) {
+    return `Cannot write credential file "${path}" into a sandbox: model keys and GitHub tokens must stay behind the relay.`;
+  }
+  const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+  const credential = rawCredentialKind(text);
+  if (credential !== null) {
+    return `File "${path}" looks like it contains a raw ${credential}: model keys and GitHub tokens must stay behind the relay.`;
+  }
   return null;
 }
 

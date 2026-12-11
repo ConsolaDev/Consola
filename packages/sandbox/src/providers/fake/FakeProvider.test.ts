@@ -436,7 +436,7 @@ describe('FakeProvider', () => {
     const sandboxes = sandboxesFrom(fake);
     const sandbox = await sandboxes.create({
       template: 'consola-session',
-      env: { CONSOLA_HARNESS: 'claude', ANTHROPIC_API_KEY: 'test' },
+      env: { CONSOLA_HARNESS: 'claude', CONSOLA_RELAY_TOKEN: 'relay-test-token' },
     });
     const lines: string[] = [];
     const running = await sandbox.start({
@@ -453,10 +453,11 @@ describe('FakeProvider', () => {
     expect(await running.wait()).toMatchObject({ exitCode: 0 });
     await sandbox.stop();
     expect(fake.sandboxes[0]).toMatchObject({
-      env: { CONSOLA_HARNESS: 'claude', ANTHROPIC_API_KEY: 'test' },
+      env: { CONSOLA_HARNESS: 'claude', CONSOLA_RELAY_TOKEN: 'relay-test-token' },
       state: 'stopped',
       exposedPorts: [7420],
     });
+    expect(fake.sandboxes[0]?.env).not.toHaveProperty('ANTHROPIC_API_KEY');
     expect(fake.sandboxes[0]?.env).not.toHaveProperty('OPENAI_API_KEY');
   });
 });

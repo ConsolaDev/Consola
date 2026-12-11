@@ -11,6 +11,7 @@ import {
   pathProblem,
   portHeadersProblem,
   portProblem,
+  sandboxFileCredentialProblem,
   sandboxIdProblem,
   templateProblem,
 } from '../domain/rules';
@@ -397,8 +398,9 @@ class GuardedSandbox implements Sandbox {
     if (typeof content !== 'string' && !(content instanceof Uint8Array)) {
       refuseIf('A file is written from a string or bytes.');
     }
-    this.ensureRunning();
     const bytes = typeof content === 'string' ? new TextEncoder().encode(content) : content;
+    refuseIf(sandboxFileCredentialProblem(path, bytes));
+    this.ensureRunning();
     await fromProvider(() => this.inner.writeFile(path, bytes));
   }
 

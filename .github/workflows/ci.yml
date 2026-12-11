@@ -77,6 +77,10 @@ jobs:
       # no other package (tools/closed-source-sdks.mjs).
       - name: Closed-source SDKs
         run: node .github/scripts/check-closed-source-sdks.mjs
+      # No raw workspace model key or GitHub token enters a runner or sandbox
+      # (runner protocol, OpenAPI, cloud-api, runner, template and @consola/sandbox).
+      - name: Check no raw model keys or git tokens reach sandboxes
+        run: node .github/scripts/check-sandbox-secrets.mjs
       # Every Dockerfile's Node, pnpm and Turborepo are the repository's pins
       # among them (tools/docker-images.test.mjs).
       - name: Repository scripts' tests

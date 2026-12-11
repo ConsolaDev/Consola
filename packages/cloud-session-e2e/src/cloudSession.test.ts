@@ -35,6 +35,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -43,7 +44,7 @@ import { lookup } from 'node:dns/promises';
 import { createServer as createNetServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import {
   cliVariablesIn,
@@ -75,6 +76,7 @@ import {
 import { EnvironmentId, MessageId, ThreadId } from '@consola/conversation';
 import type { OrchestrationV2ThreadProjection } from '@consola/conversation';
 import { mcpAppDocumentResponse } from '@consola/conversation/mcpApp';
+import { FORBIDDEN_SANDBOX_ENV_NAMES } from '@consola/sandbox';
 import {
   Connectivity,
   ConnectionTransientError,
@@ -114,10 +116,17 @@ import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
 import {
   STAND_IN_INSTALLATION,
   STAND_IN_REPOSITORY,
+  startRunnerApiTap,
   startStandInAnthropic,
   startStandInGitHub,
+  startStandInOpenAI,
 } from './standInGitHub.ts';
-import type { StandInAnthropic, StandInGitHub } from './standInGitHub.ts';
+import type {
+  RunnerApiTap,
+  StandInAnthropic,
+  StandInGitHub,
+  StandInOpenAI,
+} from './standInGitHub.ts';
 
 const resolve = createRequire(import.meta.url).resolve;
 /** The cloud app as `pnpm --filter @consola/cloud-api build` writes it (turbo's `^build` does). */
@@ -187,9 +196,12 @@ const GATEWAY_MAIN = join(
 // `BETTER_AUTH_SECRET`, and so does the test.
 const RUNNER_SECRET = 'runner-secret-sprocket-0123456789abcdef';
 const RELAY_SECRET = 'relay-secret-sprocket-e2e-0123456789abcdef';
-// As long as real ones (at least 32 characters): a short stand-in such as `test` turns up in the
-// record's own words (a policy's `.test` domain), and the runner rightly scrubs it out of them.
-const MODEL_KEY = 'sk-ant-sprocket-e2e-model-key-0123456789abcdef';
+// Realistic upstream shapes and lengths (at least 32 characters): a short stand-in such as `test`
+// turns up in the record's own words (a policy's `.test` domain), and the runner rightly scrubs it
+// out of them; realistic `sk-ant-api03-...` and `sk-proj-...` prefixes also exercise the runtime
+// sandbox credential guard if any key ever tried to cross the boundary.
+const MODEL_KEY = 'sk-ant-api03-sprocket-e2e-model-key-0123456789abcdef';
+const CODEX_MODEL_KEY = 'sk-proj-sprocket-e2e-codex-key-0123456789abcdef';
 /** The key the app seals what reaches a session's host with: made for the run. */
 const SESSION_SECRETS_KEY = randomBytes(32).toString('base64');
 /**
@@ -380,12 +392,16 @@ type Cloud = {
   readonly settings: CloudSettings;
   readonly signedIn: SignedIn;
   readonly passPrivateKey: JsonWebKey;
-  /** The GitHub the app and relay call: mints session tokens and answers proxied git/REST calls. */
+  /** The GitHub the app and relay call: mints session tokens and answers proxied git/REST/GraphQL calls. */
   readonly gitHub: StandInGitHub;
-  /** The Anthropic API stand-in the relay calls with the workspace's model key. */
+  /** The Anthropic API stand-in the relay calls with the workspace's Claude model key. */
   readonly anthropic: StandInAnthropic;
+  /** The OpenAI API stand-in the relay calls with the workspace's Codex model key. */
+  readonly openAi: StandInOpenAI;
   /** Where the relay's run and internal doors listen. */
   readonly relay: AppRelay;
+  /** Captures every `/api/runner/*` HTTP response between the runner and `cloud-api`. */
+  readonly runnerTap: RunnerApiTap;
   readonly app: App;
   readonly runner: Started;
   /** Every process a sandbox ran, for the teardown should a test end early. */
@@ -497,6 +513,10 @@ let gateways: Started[] = [];
 let gitHub: StandInGitHub | undefined;
 /** The test's stand-in Anthropic API, from before the relay starts. */
 let anthropic: StandInAnthropic | undefined;
+/** The test's stand-in OpenAI API, from before the relay starts. */
+let openAi: StandInOpenAI | undefined;
+/** The transparent proxy capturing every `/api/runner/*` response. */
+let runnerTap: RunnerApiTap | undefined;
 let cloud: Cloud | undefined;
 
 const current = (): Cloud => {
@@ -628,6 +648,7 @@ const startRelayProcess = async (
   relay: AppRelay,
   standInGitHub: StandInGitHub,
   standInAnthropic: StandInAnthropic,
+  standInOpenAI: StandInOpenAI,
 ): Promise<Started> => {
   const started = startNode(RELAY_MAIN, [], {
     ...on.env,
@@ -639,7 +660,7 @@ const startRelayProcess = async (
     INTERNAL_PORT: String(relay.internalPort),
     RELAY_ALLOW_LOOPBACK: 'true',
     RELAY_ANTHROPIC_URL: standInAnthropic.url,
-    RELAY_OPENAI_URL: standInAnthropic.url,
+    RELAY_OPENAI_URL: standInOpenAI.url,
     RELAY_GITHUB_GIT_URL: standInGitHub.gitUrl,
     RELAY_GITHUB_API_URL: standInGitHub.url,
   });
@@ -823,19 +844,19 @@ const readSession = async (sessionId: string): Promise<CloudSession> => {
 };
 
 /**
- * Starts a Claude session on the repository the workspace's installation covers; it is `starting`,
- * its start waiting in the pool's line, until the runner that claims it says.
+ * Starts a session for `harness` on the repository the workspace's installation covers; it is
+ * `starting`, its start waiting in the pool's line, until the runner that claims it says.
  */
-const startSession = async (): Promise<CloudSession> => {
+const startSession = async (harness: 'claude' | 'codex' = 'claude'): Promise<CloudSession> => {
   const answer = await askApp<CloudSession>('POST', '/api/cloud-sessions', {
     repository: REPOSITORY,
-    harness: 'claude',
+    harness,
   });
   expect(answer.status).toBe(201);
   expect(answer.body).toMatchObject({
     status: 'starting',
     repository: REPOSITORY,
-    harness: 'claude',
+    harness,
     personId: PERSON.id,
     workspaceId: current().signedIn.workspaceId,
     // The shared pool names no runner: the one that claims the session's lease runs it.
@@ -1048,20 +1069,141 @@ const chat = Effect.fn('chat')(function* (
 });
 
 /**
- * Every secret the test made or the stand-in GitHub minted: none may show in what any app
- * process, the relay, the gateway or the runner printed, nor in any entry logged where the
- * conversation's client ran (`client`, when one connected): its message parts, its cause and its
- * annotations. Nor may any of them but the person's own session and passes show in what the app
- * answered the person (`answeredBodies`): a session, its record, its options, the model key's
- * view. The workspace's model key and every git token (rotated ones too) stay behind `cloud-api`
- * and `apps/relay`, while each claim's relay token (`extraSecrets`) is scrubbed by the runner.
+ * Every encoded form of `secret` that could carry it into a sandbox file, env var, HTTP wire body,
+ * or log line: raw, URL-encoded, base64, JSON-escaped, and Git Smart HTTP `Basic` base64
+ * (`x-access-token:<secret>`).
+ */
+const encodedFormsOf = (secret: string): string[] => {
+  if (secret === '') return [];
+  const gitBasicPayload = Buffer.from(`x-access-token:${secret}`, 'utf8').toString('base64');
+  const forms = new Set<string>([
+    secret,
+    encodeURIComponent(secret),
+    Buffer.from(secret, 'utf8').toString('base64'),
+    JSON.stringify(secret).slice(1, -1),
+    gitBasicPayload,
+    `Basic ${gitBasicPayload}`,
+  ]);
+  return [...forms].filter((form) => form !== '');
+};
+
+/** Asserts that `haystack` contains ZERO occurrences of any encoded form of `secrets`. */
+const assertNoSecretsInText = (
+  haystack: string,
+  secrets: readonly string[],
+  where: string,
+): void => {
+  for (let index = 0; index < secrets.length; index += 1) {
+    const secret = secrets[index] ?? '';
+    for (const form of encodedFormsOf(secret)) {
+      expect(
+        haystack.includes(form),
+        `encoded secret[${index}] (length ${form.length}) leaked in ${where}`,
+      ).toBe(false);
+    }
+  }
+};
+
+/** Every upstream credential that must never enter any runner response or sandbox. */
+const upstreamSecrets = (): string[] => [
+  MODEL_KEY,
+  CODEX_MODEL_KEY,
+  ...current().gitHub.mints.map((mint) => mint.token),
+];
+
+/**
+ * Recursively walks EVERY file, subdirectory, and symlink under `sandboxDir` (including
+ * `workspace/`, `local-sandbox-env.json`, `sandbox.json`, and hidden files) and asserts ZERO
+ * occurrences of ANY encoded form of `secrets`, plus absence of the legacy git-token file.
+ */
+const assertNoSecretsInSandboxDir = (sandboxDir: string, secrets: readonly string[]): void => {
+  expect(existsSync(sandboxDir), `sandbox directory ${sandboxDir} should exist`).toBe(true);
+  expect(existsSync(join(sandboxDir, GIT_TOKEN_FILE))).toBe(false);
+  const formsBySecret = secrets.map((secret, index) => ({
+    index,
+    forms: encodedFormsOf(secret).map((text) => ({
+      text,
+      bytes: Buffer.from(text, 'utf8'),
+    })),
+  }));
+  const scannedFiles: string[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = join(dir, entry.name);
+      const relPath = relative(sandboxDir, fullPath);
+      for (const { index, forms } of formsBySecret) {
+        for (const { text } of forms) {
+          expect(
+            relPath.includes(text),
+            `encoded secret[${index}] leaked in sandbox path ${relPath}`,
+          ).toBe(false);
+        }
+      }
+      if (entry.isDirectory()) {
+        walk(fullPath);
+        continue;
+      }
+      if (entry.isSymbolicLink()) {
+        const target = readlinkSync(fullPath);
+        for (const { index, forms } of formsBySecret) {
+          for (const { text } of forms) {
+            expect(
+              target.includes(text),
+              `encoded secret[${index}] leaked in sandbox symlink ${relPath}`,
+            ).toBe(false);
+          }
+        }
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      const raw = readFileSync(fullPath);
+      const utf8 = raw.toString('utf8');
+      scannedFiles.push(relPath);
+      for (const { index, forms } of formsBySecret) {
+        for (const { text, bytes } of forms) {
+          expect(
+            raw.includes(bytes) || utf8.includes(text),
+            `encoded secret[${index}] leaked in sandbox file ${relPath}`,
+          ).toBe(false);
+        }
+      }
+    }
+  };
+  walk(sandboxDir);
+  expect(scannedFiles.length, `scanned files inside ${sandboxDir}`).toBeGreaterThan(0);
+};
+
+/**
+ * Asserts that `variables` holds no forbidden upstream credential variable name (case-insensitive)
+ * and no encoded form of `secrets` in any key or value.
+ */
+const assertNoSecretsInVariables = (
+  variables: Readonly<Record<string, string>>,
+  secrets: readonly string[],
+): void => {
+  const upperKeys = Object.keys(variables).map((key) => key.toUpperCase());
+  for (const forbidden of FORBIDDEN_SANDBOX_ENV_NAMES) {
+    expect(upperKeys).not.toContain(forbidden);
+  }
+  assertNoSecretsInText(JSON.stringify(variables), secrets, 'sandbox environment variables');
+};
+
+/**
+ * Every secret the test made or the stand-in GitHub minted: none (in any encoded form) may show in
+ * what any app process, the relay, the gateway or the runner printed, nor in any entry logged where
+ * the conversation's client ran (`client`, when one connected): its message parts, its cause and
+ * its annotations. Nor may any of them but the person's own session and passes show in what the app
+ * answered the person (`answeredBodies`), nor may any upstream secret (model keys, GitHub tokens,
+ * infrastructure secrets) appear in ANY captured `/api/runner/*` HTTP response. The workspace's
+ * model keys and every git token (rotated ones too) stay behind `cloud-api` and `apps/relay`, while
+ * each claim's relay token (`extraSecrets`) is scrubbed by the runner.
  */
 const expectNothingSecretPrinted = (
   passes: readonly string[],
   client?: ClientSeen,
   extraSecrets: readonly string[] = [],
 ) => {
-  const { passPrivateKey, signedIn, gitHub } = current();
+  const { passPrivateKey, signedIn, gitHub, runnerTap: tap } = current();
   // Every runner's, one a case stopped or killed and the one that took its session over included.
   const printed = [
     ...[...apps, ...relays, ...gateways, ...runners].flatMap((started) => [
@@ -1075,10 +1217,11 @@ const expectNothingSecretPrinted = (
   const appKey = gitHub.app.privateKeyPem
     .split('\n')
     .filter((line) => line !== '' && !line.startsWith('-----'));
-  const neverAnswered = [
+  const neverInRunnerResponses = [
     RUNNER_SECRET,
     RELAY_SECRET,
     MODEL_KEY,
+    CODEX_MODEL_KEY,
     AUTH_SECRET,
     GATEWAY_SECRET,
     SESSION_SECRETS_KEY,
@@ -1087,25 +1230,36 @@ const expectNothingSecretPrinted = (
     gitHub.app.clientSecret,
     ...appKey,
     ...minted,
-    ...extraSecrets,
   ];
+  const neverAnswered = [...neverInRunnerResponses, ...extraSecrets];
   // The pool lists the installation's repositories with a token of its own before any start.
   expect(minted.length).toBeGreaterThan(0);
-  for (const secret of [...neverAnswered, signedIn.token, ...passes]) {
-    expect(printed).not.toContain(secret);
-  }
-  const answers = answeredBodies.join('\n');
-  for (const secret of neverAnswered) {
-    expect(answers).not.toContain(secret);
-  }
+  assertNoSecretsInText(
+    printed,
+    [...neverAnswered, signedIn.token, ...passes],
+    'process stdout/stderr and conversation-client logs',
+  );
+  assertNoSecretsInText(answeredBodies.join('\n'), neverAnswered, 'app API responses');
+  // Every `/api/runner/*` response captured on the wire between `cloud-api` and the runner must be
+  // free of all upstream keys, minted GitHub tokens, infrastructure secrets, and user credentials.
+  const runnerResponses = tap.responses.filter((entry) => entry.path.startsWith('/api/runner/'));
+  expect(runnerResponses.length).toBeGreaterThan(0);
+  const runnerWireText = runnerResponses
+    .map((entry) => `${JSON.stringify(entry.headers)}\n${entry.body}`)
+    .join('\n');
+  assertNoSecretsInText(
+    runnerWireText,
+    [...neverInRunnerResponses, signedIn.token, ...passes],
+    '/api/runner/* HTTP responses',
+  );
   // Each runner's stdout is empty: everything it says goes to the app, its log to stderr.
   for (const runner of runners) expect(runner.stdout()).toBe('');
 };
 
 /**
- * The runner over local sandboxes, calling `app`'s runner routes (`--api-url`, its origin) with
- * the pool's token alone of its variables, as the test's stand-in: a session's relay address and
- * per-session token come with its claim. Its temporary folder (`TMPDIR`) is `temporary`, the
+ * The runner over local sandboxes, calling `apiTarget`'s runner routes (`--api-url`, its origin)
+ * with the pool's token alone of its variables, as the test's stand-in: a session's relay address
+ * and per-session token come with its claim. Its temporary folder (`TMPDIR`) is `temporary`, the
  * machine's `sandboxes` unless named, where a sandbox's host keeps its state and its follow
  * socket; its sandboxes are made there too, or on the machine's root (`sandboxes`,
  * `RunnerSandboxes`). Their start script runs `sessionHost` (`CONSOLA_TEST_SESSION_HOST`), and
@@ -1114,7 +1268,7 @@ const expectNothingSecretPrinted = (
  */
 const startRunner = (
   on: Machine,
-  app: App,
+  apiTarget: { readonly url: string },
   sessionHost: readonly string[],
   sandboxes: RunnerSandboxes = 'own',
   temporary: string = on.sandboxes,
@@ -1129,7 +1283,7 @@ const startRunner = (
   if (sandboxes !== 'own') env.CONSOLA_TEST_SANDBOX_ROOT = on.sandboxRoot;
   if (sandboxes === 'shared') env.CONSOLA_TEST_FOLLOW_HOST = JSON.stringify([HOST_MAIN]);
   if (sandboxes === 'shared-before-follow') env.CONSOLA_TEST_FOLLOW = 'missing';
-  const started = startNode(LOCAL_RUNNER, ['--api-url', app.url], env);
+  const started = startNode(LOCAL_RUNNER, ['--api-url', apiTarget.url], env);
   runners.push(started);
   return started;
 };
@@ -1291,6 +1445,8 @@ beforeEach(async ({ task }) => {
   gitHub = standIn;
   const standInAnthropic = await startStandInAnthropic(MODEL_KEY);
   anthropic = standInAnthropic;
+  const standInOpenAI = await startStandInOpenAI(CODEX_MODEL_KEY);
+  openAi = standInOpenAI;
 
   const signedIn = await signIn(on);
   // The app's own key for passes (`pass-key:generate` makes one the same way).
@@ -1305,7 +1461,9 @@ beforeEach(async ({ task }) => {
     relay,
     leaseSeconds: settings.leaseSeconds,
   });
-  await startRelayProcess(on, app, relay, standIn, standInAnthropic);
+  await startRelayProcess(on, app, relay, standIn, standInAnthropic, standInOpenAI);
+  const tap = await startRunnerApiTap(app.port);
+  runnerTap = tap;
   // The person enters the workspace's Anthropic key in Settings › Model keys before any start:
   // the pool offers Claude only with one, and the relay resolves it on demand for the session.
   const keySet = await ask<unknown>({ app, signedIn }, 'PUT', '/api/model-keys/claude', {
@@ -1317,7 +1475,7 @@ beforeEach(async ({ task }) => {
   });
   const runner = startRunner(
     on,
-    app,
+    tap,
     settings.sessionHost ?? REPLAY_SESSION_HOST,
     settings.sandboxes,
   );
@@ -1328,7 +1486,9 @@ beforeEach(async ({ task }) => {
     passPrivateKey,
     gitHub: standIn,
     anthropic: standInAnthropic,
+    openAi: standInOpenAI,
     relay,
+    runnerTap: tap,
     app,
     runner,
     sandboxPids: [],
@@ -1344,10 +1504,14 @@ afterEach(async () => {
   const endedRunners = runners;
   const endedGitHub = gitHub;
   const endedAnthropic = anthropic;
+  const endedOpenAi = openAi;
+  const endedRunnerTap = runnerTap;
   cloud = undefined;
   machine = undefined;
   gitHub = undefined;
   anthropic = undefined;
+  openAi = undefined;
+  runnerTap = undefined;
   apps = [];
   relays = [];
   runners = [];
@@ -1364,6 +1528,7 @@ afterEach(async () => {
   }
   if (endedMachine !== undefined) signalRecordedGroups(endedMachine.sandboxRoot, 'SIGKILL');
   for (const pid of [...(ended?.sandboxPids ?? []), ...left]) killUnlessEnded(pid);
+  await endedRunnerTap?.close();
   for (const relayProcess of endedRelays) await stopApp(relayProcess);
   for (const app of endedApps) await stopApp(app);
   const endedGateways = gateways;
@@ -1371,6 +1536,7 @@ afterEach(async () => {
   for (const gateway of endedGateways) await stopApp(gateway);
   await endedGitHub?.close();
   await endedAnthropic?.close();
+  await endedOpenAi?.close();
   if (endedMachine === undefined) return;
   const calls = readCalls(endedMachine.record);
   rmSync(endedMachine.root, { recursive: true, force: true });
@@ -1382,6 +1548,7 @@ afterEach(async () => {
   // The app and relay called the stand-in upstreams only as those upstreams answer.
   expect(endedGitHub?.refused ?? []).toEqual([]);
   expect(endedAnthropic?.refused ?? []).toEqual([]);
+  expect(endedOpenAi?.refused ?? []).toEqual([]);
 }, APP_STOP_GRACE_MS * 3);
 
 describe('a cloud session', () => {
@@ -1404,7 +1571,7 @@ describe('a cloud session', () => {
         repositoryIds: [STAND_IN_REPOSITORY.id],
         permissions: { contents: 'write', pull_requests: 'write', workflows: 'write' },
       });
-      expect(existsSync(join(theSandbox(), GIT_TOKEN_FILE))).toBe(false);
+      assertNoSecretsInSandboxDir(theSandbox(), upstreamSecrets());
       const variables = sandboxVariables();
       const expectedRelayUrl = `http://127.0.0.1:${current().relay.runPort}`;
       const relayToken = variables.CONSOLA_RELAY_TOKEN ?? '';
@@ -1416,25 +1583,7 @@ describe('a cloud session', () => {
         'ANTHROPIC_AUTH_TOKEN matches relay',
       ).toBe(true);
       expect(variables.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC).toBe('1');
-      for (const forbidden of [
-        'ANTHROPIC_API_KEY',
-        'OPENAI_API_KEY',
-        'GIT_TOKEN',
-        'GH_TOKEN',
-        'CONSOLA_GIT_TOKEN_FILE',
-        'CONSOLA_GH_TOKEN_FILE',
-      ]) {
-        expect(Object.keys(variables)).not.toContain(forbidden);
-      }
-      const values = Object.values(variables);
-      expect(
-        values.some((value) => value.includes(MODEL_KEY)),
-        "the model key among the sandbox's variables",
-      ).toBe(false);
-      expect(
-        current().gitHub.mints.some((mint) => values.some((value) => value.includes(mint.token))),
-        "a GitHub token among the sandbox's variables",
-      ).toBe(false);
+      assertNoSecretsInVariables(variables, upstreamSecrets());
 
       // Live requests from the sandbox's relay variables go through the real built `apps/relay`,
       // which injects the workspace's model key and minted GitHub token upstream and strips the
@@ -1609,17 +1758,13 @@ describe('a cloud session', () => {
       expect(await sessionOnceNot(id, 'starting')).toMatchObject({ status: 'running' });
       const sandbox = sandboxProcesses();
       expect(sandbox.length).toBeGreaterThan(0);
-      expect(existsSync(join(theSandbox(), GIT_TOKEN_FILE))).toBe(false);
+      assertNoSecretsInSandboxDir(theSandbox(), upstreamSecrets());
       const variables = sandboxVariables();
       const relayUrl = variables.CONSOLA_RELAY_URL ?? '';
       const relayToken = variables.CONSOLA_RELAY_TOKEN ?? '';
       expect(relayUrl).toBe(`http://127.0.0.1:${current().relay.runPort}`);
       expect(relayToken).toMatch(/^[A-Za-z0-9_-]{64}$/);
-      const values = Object.values(variables);
-      expect(
-        current().gitHub.mints.some((mint) => values.some((value) => value.includes(mint.token))),
-        "a GitHub token among the sandbox's variables",
-      ).toBe(false);
+      assertNoSecretsInVariables(variables, upstreamSecrets());
 
       // The first Git Smart HTTP call through the relay uses a freshly minted session token (since
       // the 62 s token is under cloud-api's 15-minute refresh window); relay caches it for ~2 s
@@ -1652,7 +1797,7 @@ describe('a cloud session', () => {
       });
       expect(restResponse.status).toBe(200);
       expect(current().gitHub.restCalls.at(-1)?.token).toBe(rotatedUpstreamToken);
-      expect(existsSync(join(theSandbox(), GIT_TOKEN_FILE))).toBe(false);
+      assertNoSecretsInSandboxDir(theSandbox(), upstreamSecrets());
 
       const stopped = await askApp<CloudSession>('POST', `/api/cloud-sessions/${id}/stop`);
       expect(stopped.status).toBe(202);
@@ -1666,6 +1811,323 @@ describe('a cloud session', () => {
       // token, is among what may never show in a log, a record or an answer.
       expect(sessionMints().length).toBeGreaterThanOrEqual(2);
       expectNothingSecretPrinted([], undefined, [relayToken]);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  itOn(
+    { sessionHost: STAND_IN_HOST },
+    'keeps model keys and git tokens out of sandboxes, enforces harness/repo isolation, and revokes on stop',
+    async () => {
+      // Configure BOTH Claude (sk-ant-api03-...) and Codex (sk-proj-...) workspace keys.
+      const claudeKeySet = await askApp<unknown>('PUT', '/api/model-keys/claude', {
+        key: MODEL_KEY,
+      });
+      expect(claudeKeySet).toEqual({
+        status: 200,
+        body: { harness: 'claude', state: 'set', setAt: expect.any(Number) },
+      });
+      const codexKeySet = await askApp<unknown>('PUT', '/api/model-keys/codex', {
+        key: CODEX_MODEL_KEY,
+      });
+      expect(codexKeySet).toEqual({
+        status: 200,
+        body: { harness: 'codex', state: 'set', setAt: expect.any(Number) },
+      });
+      const offered = await askApp<{ repositories: string[]; harnesses: string[] }>(
+        'GET',
+        '/api/cloud-sessions/options',
+      );
+      expect(offered).toEqual({
+        status: 200,
+        body: { repositories: [REPOSITORY], harnesses: ['claude', 'codex'] },
+      });
+
+      const expectedRelayUrl = `http://127.0.0.1:${current().relay.runPort}`;
+      const resolveRelaySession = async (token: string, target: 'model' | 'git') => {
+        const response = await fetch(`${current().app.url}/api/relay/session/resolve`, {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${RELAY_SECRET}`,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ token, target }),
+        });
+        const body: unknown = await response.json();
+        return { status: response.status, body };
+      };
+
+      // --- 1. Claude session: zero-secret sandbox, allowed proxy routes, isolation, revocation ---
+      const claudeSession = await startSession('claude');
+      expect(await sessionOnceNot(claudeSession.id, 'starting')).toMatchObject({
+        status: 'running',
+        error: null,
+        errorCode: null,
+      });
+      const claudeSandboxPids = sandboxProcesses();
+      expect(claudeSandboxPids.length).toBeGreaterThan(0);
+      const claudeSandboxDir = theSandbox();
+      const claudeSessionMint = sessionMints().at(-1)?.token;
+      expect(claudeSessionMint).toMatch(/^ghs_[0-9a-f]{36}$/);
+
+      assertNoSecretsInSandboxDir(claudeSandboxDir, upstreamSecrets());
+      const claudeVars = sandboxVariables();
+      const claudeRelayToken = claudeVars.CONSOLA_RELAY_TOKEN ?? '';
+      expect(claudeVars.CONSOLA_HARNESS).toBe('claude');
+      expect(claudeVars.CONSOLA_RELAY_URL).toBe(expectedRelayUrl);
+      expect(claudeRelayToken).toMatch(/^[A-Za-z0-9_-]{64}$/);
+      expect(claudeVars.ANTHROPIC_BASE_URL).toBe(`${expectedRelayUrl}/model/claude`);
+      expect(
+        claudeVars.ANTHROPIC_AUTH_TOKEN === claudeRelayToken,
+        'Claude ANTHROPIC_AUTH_TOKEN matches CONSOLA_RELAY_TOKEN',
+      ).toBe(true);
+      expect(claudeVars.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC).toBe('1');
+      assertNoSecretsInVariables(claudeVars, upstreamSecrets());
+
+      // Claude model proxy succeeds and injects real x-api-key upstream, never leaking relay token.
+      const claudeModelRes = await fetch(`${expectedRelayUrl}/model/claude/v1/messages`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${claudeRelayToken}`,
+          'anthropic-version': '2023-06-01',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ model: 'claude-sonnet-4-6', max_tokens: 16, messages: [] }),
+      });
+      expect(claudeModelRes.status).toBe(200);
+      expect(await claudeModelRes.json()).toMatchObject({ id: 'msg_sprocket_e2e_1' });
+      expect(current().anthropic.calls).toHaveLength(1);
+      expect(current().anthropic.calls[0]?.headers['x-api-key']).toBe(MODEL_KEY);
+      expect(current().anthropic.calls[0]?.headers.authorization).toBeUndefined();
+      expect(JSON.stringify(current().anthropic.calls[0]?.headers)).not.toContain(claudeRelayToken);
+
+      // Cross-harness isolation: Claude token is refused (403) on Codex model proxy; OpenAI gets 0 calls.
+      const claudeToCodexRes = await fetch(`${expectedRelayUrl}/model/codex/v1/responses`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${claudeRelayToken}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ model: 'gpt-5', input: 'cross-harness probe' }),
+      });
+      expect(claudeToCodexRes.status).toBe(403);
+      expect(current().openAi.calls).toHaveLength(0);
+
+      // Git Smart HTTP succeeds on pinned repo with Basic auth upstream; other repo is refused (403).
+      const claudeGitRes = await fetch(
+        `${expectedRelayUrl}/git/${REPOSITORY}.git/info/refs?service=git-upload-pack`,
+        { headers: { authorization: `Bearer ${claudeRelayToken}` } },
+      );
+      expect(claudeGitRes.status).toBe(200);
+      expect(await claudeGitRes.text()).toContain('service=git-upload-pack');
+      expect(current().gitHub.gitCalls).toHaveLength(1);
+      expect(current().gitHub.gitCalls[0]?.token).toBe(claudeSessionMint);
+      expect(current().gitHub.gitCalls[0]?.headers.authorization).toBe(
+        `Basic ${Buffer.from(`x-access-token:${claudeSessionMint ?? ''}`, 'utf8').toString('base64')}`,
+      );
+      expect(JSON.stringify(current().gitHub.gitCalls[0]?.headers)).not.toContain(claudeRelayToken);
+
+      const otherRepoGitRes = await fetch(
+        `${expectedRelayUrl}/git/sprocket/other-repo.git/info/refs?service=git-upload-pack`,
+        { headers: { authorization: `Bearer ${claudeRelayToken}` } },
+      );
+      expect(otherRepoGitRes.status).toBe(403);
+      expect(current().gitHub.gitCalls).toHaveLength(1);
+
+      // GitHub REST and GraphQL (`gh`, `Authorization: token ...`) succeed on pinned repo;
+      // other repo REST calls are refused (403).
+      const claudeRestRes = await fetch(`${expectedRelayUrl}/api/v3/repos/${REPOSITORY}/pulls`, {
+        headers: { authorization: `token ${claudeRelayToken}` },
+      });
+      expect(claudeRestRes.status).toBe(200);
+      expect(await claudeRestRes.json()).toEqual([
+        { number: 12, title: 'Sprocket catalog refresh', state: 'open' },
+      ]);
+      expect(current().gitHub.restCalls).toHaveLength(1);
+      expect(current().gitHub.restCalls[0]?.token).toBe(claudeSessionMint);
+      expect(current().gitHub.restCalls[0]?.headers.authorization).toBe(
+        `Bearer ${claudeSessionMint}`,
+      );
+      expect(JSON.stringify(current().gitHub.restCalls[0]?.headers)).not.toContain(
+        claudeRelayToken,
+      );
+
+      const claudeGraphqlRes = await fetch(`${expectedRelayUrl}/api/graphql`, {
+        method: 'POST',
+        headers: {
+          authorization: `token ${claudeRelayToken}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          query: '{ repository(owner:"sprocket",name:"catalog-portal") { nameWithOwner } }',
+        }),
+      });
+      expect(claudeGraphqlRes.status).toBe(200);
+      expect(await claudeGraphqlRes.json()).toEqual({
+        data: { repository: { nameWithOwner: REPOSITORY } },
+      });
+      expect(current().gitHub.graphqlCalls).toHaveLength(1);
+      expect(current().gitHub.graphqlCalls[0]?.token).toBe(claudeSessionMint);
+      expect(current().gitHub.graphqlCalls[0]?.headers.authorization).toBe(
+        `Bearer ${claudeSessionMint}`,
+      );
+      expect(JSON.stringify(current().gitHub.graphqlCalls[0]?.headers)).not.toContain(
+        claudeRelayToken,
+      );
+
+      const otherRepoRestRes = await fetch(
+        `${expectedRelayUrl}/api/v3/repos/sprocket/other-repo/pulls`,
+        { headers: { authorization: `token ${claudeRelayToken}` } },
+      );
+      expect(otherRepoRestRes.status).toBe(403);
+      expect(current().gitHub.restCalls).toHaveLength(1);
+
+      // Re-scan sandbox dir after live traffic, then stop and verify immediate revocation.
+      assertNoSecretsInSandboxDir(claudeSandboxDir, upstreamSecrets());
+      const stoppedClaude = await askApp<CloudSession>(
+        'POST',
+        `/api/cloud-sessions/${claudeSession.id}/stop`,
+      );
+      expect(stoppedClaude.status).toBe(202);
+      expect(await resolveRelaySession(claudeRelayToken, 'model')).toEqual({
+        status: 410,
+        body: { error: 'ended' },
+      });
+      expect(await resolveRelaySession(claudeRelayToken, 'git')).toEqual({
+        status: 410,
+        body: { error: 'ended' },
+      });
+      await noneAlive(claudeSandboxPids, "the Claude sandbox's processes to end");
+      await waitFor(
+        () => (!existsSync(claudeSandboxDir) ? true : undefined),
+        'the Claude sandbox folder to be removed',
+      );
+      expect(await readSession(claudeSession.id)).toMatchObject({
+        status: 'stopped',
+        error: null,
+        errorCode: null,
+      });
+
+      // --- 2. Codex session: zero-secret sandbox, OpenAI proxy, cross-harness isolation, revocation ---
+      const codexSession = await startSession('codex');
+      expect(await sessionOnceNot(codexSession.id, 'starting')).toMatchObject({
+        status: 'running',
+        error: null,
+        errorCode: null,
+      });
+      const codexSandboxPids = sandboxProcesses();
+      expect(codexSandboxPids.length).toBeGreaterThan(0);
+      const codexSandboxDir = theSandbox();
+      const codexSessionMint = sessionMints().at(-1)?.token;
+      expect(codexSessionMint).toMatch(/^ghs_[0-9a-f]{36}$/);
+
+      assertNoSecretsInSandboxDir(codexSandboxDir, upstreamSecrets());
+      const codexVars = sandboxVariables();
+      const codexRelayToken = codexVars.CONSOLA_RELAY_TOKEN ?? '';
+      expect(codexVars.CONSOLA_HARNESS).toBe('codex');
+      expect(codexVars.CONSOLA_RELAY_URL).toBe(expectedRelayUrl);
+      expect(codexRelayToken).toMatch(/^[A-Za-z0-9_-]{64}$/);
+      expect(codexRelayToken === claudeRelayToken, 'Codex relay token is distinct').toBe(false);
+      expect(Object.keys(codexVars)).not.toContain('OPENAI_API_KEY');
+      expect(Object.keys(codexVars)).not.toContain('ANTHROPIC_BASE_URL');
+      expect(Object.keys(codexVars)).not.toContain('ANTHROPIC_AUTH_TOKEN');
+      assertNoSecretsInVariables(codexVars, upstreamSecrets());
+
+      // Codex model proxy succeeds (JSON and SSE) and injects Bearer CODEX_MODEL_KEY upstream.
+      const codexModelRes = await fetch(`${expectedRelayUrl}/model/codex/v1/responses`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${codexRelayToken}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ model: 'gpt-5', input: 'hello from codex' }),
+      });
+      expect(codexModelRes.status).toBe(200);
+      expect(await codexModelRes.json()).toMatchObject({
+        id: 'resp_sprocket_e2e_1',
+        status: 'completed',
+      });
+      const codexSseRes = await fetch(`${expectedRelayUrl}/model/codex/v1/responses`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${codexRelayToken}`,
+          accept: 'text/event-stream',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ model: 'gpt-5', stream: true, input: 'sse probe' }),
+      });
+      expect(codexSseRes.status).toBe(200);
+      expect(codexSseRes.headers.get('content-type')).toContain('text/event-stream');
+      expect(await codexSseRes.text()).toContain('response.completed');
+      expect(current().openAi.calls).toHaveLength(2);
+      for (const call of current().openAi.calls) {
+        expect(call.pathname).toBe('/v1/responses');
+        expect(call.headers.authorization).toBe(`Bearer ${CODEX_MODEL_KEY}`);
+        expect(call.headers['x-api-key']).toBeUndefined();
+        expect(JSON.stringify(call.headers)).not.toContain(codexRelayToken);
+      }
+
+      // Cross-harness isolation: Codex token is refused (403) on Claude model proxy.
+      const codexToClaudeRes = await fetch(`${expectedRelayUrl}/model/claude/v1/messages`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${codexRelayToken}`,
+          'anthropic-version': '2023-06-01',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ model: 'claude-sonnet-4-6', max_tokens: 16, messages: [] }),
+      });
+      expect(codexToClaudeRes.status).toBe(403);
+      expect(current().anthropic.calls).toHaveLength(1);
+
+      // Git & repo isolation also hold for Codex sessions.
+      const codexGitRes = await fetch(
+        `${expectedRelayUrl}/git/${REPOSITORY}.git/info/refs?service=git-upload-pack`,
+        {
+          headers: {
+            authorization: `Basic ${Buffer.from(`x-access-token:${codexRelayToken}`, 'utf8').toString('base64')}`,
+          },
+        },
+      );
+      expect(codexGitRes.status).toBe(200);
+      expect(current().gitHub.gitCalls).toHaveLength(2);
+      expect(current().gitHub.gitCalls[1]?.token).toBe(codexSessionMint);
+      const codexOtherRepoRes = await fetch(
+        `${expectedRelayUrl}/git/sprocket/other-repo.git/info/refs?service=git-upload-pack`,
+        { headers: { authorization: `Bearer ${codexRelayToken}` } },
+      );
+      expect(codexOtherRepoRes.status).toBe(403);
+      expect(current().gitHub.gitCalls).toHaveLength(2);
+
+      // Stop Codex session and verify immediate revocation for both model and git targets.
+      assertNoSecretsInSandboxDir(codexSandboxDir, upstreamSecrets());
+      const stoppedCodex = await askApp<CloudSession>(
+        'POST',
+        `/api/cloud-sessions/${codexSession.id}/stop`,
+      );
+      expect(stoppedCodex.status).toBe(202);
+      expect(await resolveRelaySession(codexRelayToken, 'model')).toEqual({
+        status: 410,
+        body: { error: 'ended' },
+      });
+      expect(await resolveRelaySession(codexRelayToken, 'git')).toEqual({
+        status: 410,
+        body: { error: 'ended' },
+      });
+      await noneAlive(codexSandboxPids, "the Codex sandbox's processes to end");
+      expect(await readSession(codexSession.id)).toMatchObject({
+        status: 'stopped',
+        error: null,
+        errorCode: null,
+      });
+
+      // Confirm the runner API tap observed BOTH claims and zero upstream secrets leaked anywhere
+      // across logs, app answers, or `/api/runner/*` HTTP wire responses.
+      const claimResponses = current().runnerTap.responses.filter(
+        (entry) => entry.path.endsWith('/claim') && entry.status === 200,
+      );
+      expect(claimResponses.length).toBeGreaterThanOrEqual(2);
+      expectNothingSecretPrinted([], undefined, [claudeRelayToken, codexRelayToken]);
     },
     TEST_TIMEOUT_MS,
   );
@@ -1781,6 +2243,7 @@ const takenOverAfter = async (goesAway: 'SIGKILL' | 'SIGTERM') => {
   expect(hostUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
   const sandbox = sandboxProcesses();
   const { id: sandboxId, hostPid } = theSharedSandbox();
+  assertNoSecretsInSandboxDir(join(current().machine.sandboxRoot, sandboxId), upstreamSecrets());
   const first = current().runner;
   const issued = await askApp<CloudSessionPass>('POST', `/api/cloud-sessions/${id}/pass`);
   expect(issued.status).toBe(200);
@@ -1817,8 +2280,8 @@ const takenOverAfter = async (goesAway: 'SIGKILL' | 'SIGTERM') => {
       // A second runner starts, its sandboxes on the same root. Within the lease and a sweep the
       // app offers it the session, which it takes over: it attaches to the sandbox, follows the
       // host, and says the session runs at the same address.
-      const { machine: on, app } = current();
-      const next = startRunner(on, app, REPLAY_TWO_TURNS_HOST, 'shared', on.secondSandboxes);
+      const { machine: on, runnerTap: tap } = current();
+      const next = startRunner(on, tap, REPLAY_TWO_TURNS_HOST, 'shared', on.secondSandboxes);
       cloud = { ...current(), runner: next };
       yield* untilTakenOver(next, { id, sandboxId, hostPid }, generation);
       expect(yield* Effect.promise(() => readSession(id))).toMatchObject({
@@ -1963,10 +2426,10 @@ describe('a cloud session whose runner goes away', () => {
           // host said `ready`. It says no end, drops its copy, leaves the sandbox as it is and lets
           // the lease go at once; the app ends the session `runner_lost` and seals the record it
           // holds `unfinished`, by Consola.
-          const { machine: on, app } = current();
+          const { machine: on, runnerTap: tap } = current();
           const next = startRunner(
             on,
-            app,
+            tap,
             REPLAY_TWO_TURNS_HOST,
             'shared-before-follow',
             on.secondSandboxes,
@@ -2061,8 +2524,8 @@ describe("a cloud session's record", () => {
       const before = current().runner;
       before.child.kill('SIGTERM');
       expect(await before.exited).toEqual({ code: 0, signal: null });
-      const { machine: on, app } = current();
-      const runner = startRunner(on, app, [...STAND_IN_HOST, '--record']);
+      const { machine: on, runnerTap: tap } = current();
+      const runner = startRunner(on, tap, [...STAND_IN_HOST, '--record']);
       cloud = { ...current(), runner };
       await untilRunnerConnected(runner);
 
@@ -2159,8 +2622,8 @@ describe("a cloud session's MCP app", () => {
       const before = current().runner;
       before.child.kill('SIGTERM');
       expect(await before.exited).toEqual({ code: 0, signal: null });
-      const { machine: on, app } = current();
-      const runner = startRunner(on, app, REPLAY_APP_SESSION_HOST);
+      const { machine: on, runnerTap: tap } = current();
+      const runner = startRunner(on, tap, REPLAY_APP_SESSION_HOST);
       cloud = { ...current(), runner };
       await untilRunnerConnected(runner);
 
@@ -2513,7 +2976,10 @@ describe('a sandbox link through the session gateway', () => {
       const before = current().runner;
       before.child.kill('SIGTERM');
       expect(await before.exited).toEqual({ code: 0, signal: null });
-      const runner = startRunner(current().machine, current().app, [...STAND_IN_HOST, '--link']);
+      const runner = startRunner(current().machine, current().runnerTap, [
+        ...STAND_IN_HOST,
+        '--link',
+      ]);
       cloud = { ...current(), runner };
       await untilRunnerConnected(runner);
       await startGatewayProcess(gateway);

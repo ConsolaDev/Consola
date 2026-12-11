@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SandboxError } from '../domain/errors';
+import { FORBIDDEN_SANDBOX_ENV_NAMES } from '../domain/rules';
 import type { Command } from '../domain/sandbox';
 import { FakeProvider } from '../providers/fake/FakeProvider';
 import { POSIX_PROGRAMS } from '../providers/fake/posixPrograms';
@@ -686,5 +687,186 @@ describe('a sandbox by its id', () => {
     const { sandboxes } = fakeSandboxes();
     await expect(sandboxes.attach('fake-9')).rejects.toEqual(coded('not-found'));
     await sandboxes.stop('fake-9');
+  });
+});
+
+describe('sandboxesFrom refuses raw credentials before the provider sees them', () => {
+  const RELAY_TOKEN = 'r9K4mPq2Xv8nLw7zJc3bYt6hFd1sAe5gUq0iOj9kMn2pQr4wSx6yVz8aBc1dEf3g';
+  // Assembled at runtime so synthetic test fixtures do not trip static secret scanners.
+  const joinParts = (...parts: string[]): string => parts.join('');
+  const RAW_CREDENTIALS: ReadonlyArray<readonly [string, string, string]> = [
+    [
+      'Anthropic API key',
+      joinParts('sk-ant-', 'api03-sprocketTestKey0123456789'),
+      'Anthropic API key',
+    ],
+    ['OpenAI project key', joinParts('sk-proj-', 'sprocketTestKey0123456789'), 'OpenAI API key'],
+    [
+      'OpenAI service account key',
+      joinParts('sk-svcacct-', 'sprocketTestKey0123456789'),
+      'OpenAI API key',
+    ],
+    ['OpenAI admin key', joinParts('sk-admin-', 'sprocketTestKey0123456789'), 'OpenAI API key'],
+    [
+      'OpenAI legacy key',
+      joinParts('sk-', 'sprocketKey01234', 'T3BlbkFJ', 'sprocketKey01234'),
+      'OpenAI API key',
+    ],
+    [
+      'GitHub installation token',
+      joinParts('ghs_', 'sprocketInstallToken0123456789'),
+      'GitHub token',
+    ],
+    [
+      'GitHub personal access token',
+      joinParts('ghp_', 'sprocketPersonalToken0123456789'),
+      'GitHub token',
+    ],
+    ['GitHub OAuth token', joinParts('gho_', 'sprocketOAuthToken0123456789'), 'GitHub token'],
+    [
+      'GitHub user-to-server token',
+      joinParts('ghu_', 'sprocketUserToken0123456789'),
+      'GitHub token',
+    ],
+    [
+      'GitHub fine-grained token',
+      joinParts('github_pat_', 'sprocketFineGrained0123456789'),
+      'GitHub fine-grained token',
+    ],
+  ];
+
+  const catchError = async (promise: Promise<unknown>): Promise<SandboxError> => {
+    const caught = await promise.then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(caught).toBeInstanceOf(SandboxError);
+    return caught as SandboxError;
+  };
+
+  it.each<[string, string]>(
+    FORBIDDEN_SANDBOX_ENV_NAMES.flatMap(
+      (name): Array<[string, string]> => [
+        [name, 'uppercase'],
+        [name.toLowerCase(), 'lowercase'],
+      ],
+    ),
+  )(
+    'refuses forbidden env var %s (%s) on create, start and run without touching the provider',
+    async (name, _casing) => {
+      const value = 'secret-sprocket-env-value-12345';
+      const { calls, sandboxes } = spy();
+
+      const createError = await catchError(
+        sandboxes.create({ template: 'base', env: { [name]: value } }),
+      );
+      expect(createError.code).toBe('invalid');
+      expect(createError.message).toContain(`"${name}"`);
+      expect(createError.message).not.toContain(value);
+      expect(calls).toEqual([]);
+
+      const sandbox = await sandboxes.create({ template: 'base' });
+      const startError = await catchError(
+        sandbox.start({ argv: ['true'], env: { [name]: value } }),
+      );
+      expect(startError.code).toBe('invalid');
+      expect(startError.message).toContain(`"${name}"`);
+      expect(startError.message).not.toContain(value);
+
+      const runError = await catchError(sandbox.run({ argv: ['true'], env: { [name]: value } }));
+      expect(runError.code).toBe('invalid');
+      expect(runError.message).toContain(`"${name}"`);
+      expect(runError.message).not.toContain(value);
+
+      expect(calls).toEqual(['create base']);
+    },
+  );
+
+  it.each(RAW_CREDENTIALS)(
+    'refuses %s in any env var and in writeFile (string or bytes) without quoting it',
+    async (_label, secret, expectedKind) => {
+      const { calls, sandboxes } = spy();
+
+      const createError = await catchError(
+        sandboxes.create({ template: 'base', env: { MY_CUSTOM_VAR: secret } }),
+      );
+      expect(createError.code).toBe('invalid');
+      expect(createError.message).toContain('"MY_CUSTOM_VAR"');
+      expect(createError.message).toContain(expectedKind);
+      expect(createError.message).not.toContain(secret);
+      expect(calls).toEqual([]);
+
+      const sandbox = await sandboxes.create({ template: 'base' });
+      for (const attempt of [
+        sandbox.start({ argv: ['true'], env: { MY_CUSTOM_VAR: secret } }),
+        sandbox.run({ argv: ['true'], env: { MY_CUSTOM_VAR: secret } }),
+      ]) {
+        const error = await catchError(attempt);
+        expect(error.code).toBe('invalid');
+        expect(error.message).toContain('"MY_CUSTOM_VAR"');
+        expect(error.message).toContain(expectedKind);
+        expect(error.message).not.toContain(secret);
+      }
+
+      for (const content of [`token=${secret}\n`, new TextEncoder().encode(`token=${secret}\n`)]) {
+        const error = await catchError(sandbox.writeFile('/workspace/secret.txt', content));
+        expect(error.code).toBe('invalid');
+        expect(error.message).toContain('"/workspace/secret.txt"');
+        expect(error.message).toContain(expectedKind);
+        expect(error.message).not.toContain(secret);
+      }
+
+      expect(calls).toEqual(['create base']);
+    },
+  );
+
+  it.each([
+    '/workspace/.consola/git-token',
+    '/workspace/.consola/git-token.next',
+    '/home/user/.codex/auth.json',
+    '/home/user/.claude/.credentials.json',
+  ])('refuses writing credential file path %s without touching the provider', async (path) => {
+    const content = 'opaque-credential-body-98765';
+    const { calls, sandboxes } = spy();
+    const sandbox = await sandboxes.create({ template: 'base' });
+
+    for (const payload of [content, new TextEncoder().encode(content)]) {
+      const error = await catchError(sandbox.writeFile(path, payload));
+      expect(error.code).toBe('invalid');
+      expect(error.message).toContain(`"${path}"`);
+      expect(error.message).not.toContain(content);
+    }
+
+    expect(calls).toEqual(['create base']);
+  });
+
+  it('allows valid relay tokens and short documentation prefixes through to the provider', async () => {
+    const { calls, sandboxes } = spy();
+    const sandbox = await sandboxes.create({
+      template: 'base',
+      env: {
+        CONSOLA_RELAY_TOKEN: RELAY_TOKEN,
+        ANTHROPIC_AUTH_TOKEN: RELAY_TOKEN,
+      },
+    });
+    await sandbox.run({
+      argv: ['printf', 'ok'],
+      env: {
+        CONSOLA_RELAY_TOKEN: RELAY_TOKEN,
+        ANTHROPIC_AUTH_TOKEN: RELAY_TOKEN,
+        DOC_HINT: 'Prefixes like "ghs_" or "sk-ant-" are docs, not secrets.',
+      },
+    });
+    await sandbox.writeFile(
+      '/workspace/README.md',
+      'Tokens look like "ghs_" or "sk-ant-" and relay uses ' + RELAY_TOKEN,
+    );
+    await sandbox.writeFile('/workspace/relay.bin', new TextEncoder().encode(RELAY_TOKEN));
+    expect(calls).toEqual([
+      'create base',
+      'start printf ok',
+      'writeFile /workspace/README.md',
+      'writeFile /workspace/relay.bin',
+    ]);
   });
 });

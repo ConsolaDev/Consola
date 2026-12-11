@@ -84,6 +84,18 @@ an in-memory fake provider for other packages' tests, and the E2B provider
   hand its service, and so the whole sandbox, to whoever opens it. Code that
   offers ports to someone else (a runner's sandbox links) refuses them first,
   in its own words.
+- Raw upstream model keys and GitHub tokens never enter a sandbox: all model,
+  git and GitHub calls go through the relay under a session-scoped relay token.
+  `sandboxesFrom` enforces this boundary before any provider sees a request,
+  refusing as `invalid`:
+  - any `create` or `start`/`run` environment variable whose name is in
+    `FORBIDDEN_SANDBOX_ENV_NAMES` (checked case-insensitively) or whose value
+    matches `RAW_CREDENTIAL_PATTERNS` (`rawCredentialKind`);
+  - any `writeFile` targeting a credential path (`git-token`, `git-token.*`,
+    `/.codex/auth.json`, `/.claude/.credentials.json`) or whose content matches
+    `RAW_CREDENTIAL_PATTERNS` (`sandboxFileCredentialProblem`).
+  Refusal messages name only the variable or path and credential kind, never
+  the secret value or file contents.
 - A runner that restarted reaches what it left by id: `attach(id)` for a
   handle (`not-found` once it stopped), `stop(id)` to end it (stopping one
   that is gone does nothing). Keep the ids somewhere that survives the
