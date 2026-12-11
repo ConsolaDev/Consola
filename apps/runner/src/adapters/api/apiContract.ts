@@ -119,7 +119,7 @@ export interface paths {
         put?: never;
         /**
          * A runner claims the session it was offered
-         * @description At the number it was offered. The answer holds the session's start, the workspace's model key and, for a session with a repository, a git token for it. The same runner's claim made again (its answer lost on the wire) is answered the same lease, with the same token while it has a quarter of an hour left (the app keeps it on the lease, sealed): no token is minted for an answer that was lost. A start whose credentials are missing or refused ends at its claim (`session_ended`): no model key ends it `no_model_key`, a repository the workspace's installations no longer cover `repository_not_offered`; GitHub not answering is `unavailable` until half a lease term (45 seconds by default) passed since the claim, then it ends `github_unavailable`.
+         * @description At the number it was offered. The answer holds the session's start and its relay coordinates (`relay: { url, token }`); raw model keys and git tokens never leave the API or relay. The same runner's claim made again (its answer lost on the wire) or a takeover is answered the same session relay token (kept sealed on the lease). A start whose workspace model key or repository grant is missing or refused ends at its claim (`session_ended`): no model key ends it `no_model_key`, a repository the workspace's installations no longer cover `repository_not_offered`; GitHub not answering is `unavailable` until half a lease term (45 seconds by default) passed since the claim, then it ends `github_unavailable`.
          */
         post: {
             parameters: {
@@ -265,7 +265,7 @@ export interface paths {
         put?: never;
         /**
          * A runner renews the lease it holds
-         * @description For a lease term (90 seconds by default) from now. `stop` says to stop the session. A fresh git token comes once the last one runs low; a token GitHub refuses because the repository is no longer the workspace's ends the session `repository_not_offered`, with `stop`.
+         * @description For a lease term (90 seconds by default) from now. `stop` says to stop the session.
          */
         post: {
             parameters: {
@@ -1057,13 +1057,6 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
-        /** @description A short-lived GitHub token for the session's one repository, with when it runs out. */
-        RunnerGitToken: {
-            /** @description A secret: kept in the sandbox alone, never logged. Opaque visible ASCII, the protocol's `isGitToken`: GitHub's stateless installation tokens are about 520 characters. */
-            token: string;
-            /** @description In whole seconds since the epoch. */
-            expiresAt: number;
-        };
         /** @description A runner gives up a session's claim it could not read. */
         RunnerGiveUpCall: {
             /** @description The runner, as it names itself in every call: a letter or digit, then up to 63 of letters, digits, `.`, `_` and `-`. */
@@ -1075,7 +1068,7 @@ export interface components {
              * @enum {string}
              */
             reason: "claim_unreadable";
-            /** @description The field the runner's reader refused (`gitToken.token`), when its reason named one: a field's path, never its value. */
+            /** @description The field the runner's reader refused (`relay.token`), when its reason named one: a field's path, never its value. */
             field?: string;
         } & {
             [key: string]: unknown;
@@ -1116,7 +1109,6 @@ export interface components {
             leaseExpiresAt: number;
             /** @description Whether to stop the session: a person stopped it, or it ended. */
             stop: boolean;
-            gitToken?: components["schemas"]["RunnerGitToken"] & unknown;
         };
         /** @description A session's record's seal. */
         RunnerSealCall: {
@@ -1144,7 +1136,7 @@ export interface components {
                 /** @description The session. */
                 sessionId: string;
                 workspaceId: string;
-                /** @description As `owner/name`; left out for a session with none, which gets no git token. */
+                /** @description As `owner/name`; left out for a session with none. */
                 repository?: string;
                 /**
                  * @description The agent CLI the session runs.
@@ -1158,10 +1150,7 @@ export interface components {
                     [key: string]: unknown;
                 };
             };
-            /** @description The workspace's model key for the session's harness. A secret: handed to the harness's CLI in the sandbox alone, never logged. */
-            modelKey: string;
-            /** @description Exactly when `start` names a repository. */
-            gitToken: components["schemas"]["RunnerGitToken"] | null;
+            relay: components["schemas"]["RunnerSessionRelay"];
             /** @description For a takeover, the session the runner takes over in its sandbox; else null. */
             takeover: {
                 sandboxId: string;
@@ -1176,6 +1165,13 @@ export interface components {
                     appDocuments: number;
                 } | null;
             } | null;
+        };
+        /** @description What a sandbox needs to reach the relay for model and git calls instead of raw credentials, the protocol's `SessionRelay`. */
+        RunnerSessionRelay: {
+            /** @description The relay's origin (`RELAY_URL`) that the sandbox connects to for model and git/GitHub requests. */
+            url: string;
+            /** @description The session's relay token (64 base64url characters, the protocol's `isRelayToken`). A secret: kept in the sandbox alone, never logged. */
+            token: string;
         };
         /** @description The runner's report of a session it holds. */
         RunnerUpdateCall: {

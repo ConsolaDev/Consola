@@ -23,17 +23,15 @@ import { makeSessionSecrets } from '../core/sessionSecrets.ts';
 import type { SecretSource, SessionSecrets } from '../core/sessionSecrets.ts';
 import { CellUnreachable } from './cellApi.ts';
 import type { CellApi } from './cellApi.ts';
-import { makeUpdateSender, makeWork, RENEWAL_UNREADABLE, UPDATES_HELD_MAX } from './work.ts';
-import { madeUpGitToken } from '../testing/gitTokens.ts';
+import { makeUpdateSender, makeWork, UPDATES_HELD_MAX } from './work.ts';
+import { madeUpRelayToken } from '../testing/relayTokens.ts';
 import type { CopyState, SandboxSessions, Say, UnsaidEnd, Work, WorkTiming } from './work.ts';
 
 const RUNNER_ID = 'runner-sprocket';
 const POOL_TOKEN = 'pool-token-sprocket-0123456789';
-const MODEL_KEY = 'sk-ant-sprocket-model-key-0123';
-const GIT_TOKEN = madeUpGitToken('claim');
-const FRESH_TOKEN = madeUpGitToken('fresh');
-const SECOND_TOKEN = madeUpGitToken('second');
-const SECRETS = [POOL_TOKEN, MODEL_KEY, GIT_TOKEN, FRESH_TOKEN, SECOND_TOKEN];
+const RELAY_URL = 'https://relay.sprocket.test';
+const RELAY_TOKEN = madeUpRelayToken('claim');
+const SECRETS = [POOL_TOKEN, RELAY_TOKEN];
 const REPOSITORY = 'sprocket/catalog-portal';
 const PEM = '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAsprocket\n-----END PUBLIC KEY-----\n';
 
@@ -47,7 +45,6 @@ const FAST: WorkTiming = {
   renewRetryMinMs: 40,
   renewRetryMaxMs: 160,
   lookMs: 20,
-  gitTokenMarginMs: 90_000,
 };
 
 // The machine these run on is often loaded far past its cores: no test bounds how fast the work
@@ -75,14 +72,11 @@ const claimOf = (
     repository = true,
     takeover = null,
     expiresIn = 2,
-    tokenExpiresIn = 3600,
   }: {
     harness?: Harness;
     repository?: boolean;
     takeover?: Takeover | null;
     expiresIn?: number;
-    /** When its git token runs out, in whole seconds from now. */
-    tokenExpiresIn?: number;
   } = {},
 ): SessionClaim => {
   const start: SessionStart = {
@@ -97,8 +91,7 @@ const claimOf = (
     lease,
     leaseExpiresAt: nowSeconds() + expiresIn,
     start,
-    modelKey: MODEL_KEY,
-    gitToken: repository ? { token: GIT_TOKEN, expiresAt: nowSeconds() + tokenExpiresIn } : null,
+    relay: { url: RELAY_URL, token: RELAY_TOKEN },
     takeover,
   };
 };
@@ -129,8 +122,8 @@ const UNREACHABLE: Unreachable = 'unreachable';
 type Refused = 'refused';
 const REFUSED: Refused = 'refused';
 /**
- * The cell answered, and the protocol's reader refused the answer, naming `gitToken.token`:
- * `CellUnreachable` with `unreadable`, as the claim GitHub's stateless tokens once broke.
+ * The cell answered, and the protocol's reader refused the answer, naming `relay.token`:
+ * `CellUnreachable` with `unreadable`.
  */
 type Unreadable = 'unreadable';
 const UNREADABLE: Unreadable = 'unreadable';
@@ -204,7 +197,7 @@ const standInCell = () => {
             problem: `the cell's answer to ${route} is unreadable`,
             refused: false,
             unreadable: true,
-            field: 'gitToken.token',
+            field: 'relay.token',
           }),
         )
       : value === UNREACHABLE || value === REFUSED
@@ -266,23 +259,16 @@ type SessionCall =
   | { kind: 'start' | 'takeOver'; sessionId: string; claim: SessionClaim }
   | { kind: 'stop' | 'abandon' | 'claimed'; sessionId: string }
   | { kind: 'fail'; sessionId: string; error: string }
-  | { kind: 'writeGitToken'; sessionId: string; token: string }
   | { kind: 'leaveAll' };
-
-/** What a token write waits for before it ends, which a test can hold. */
-type WriteGate = { wait: (token: string) => Effect.Effect<void> };
 
 /**
  * Sessions that only record what they are asked, and the secrets the runner held as each ask came
- * (`heldWhen`). A token write records its start and its end (`writes`), and waits for `gate` first.
- * A session is settled unless a test names it in `unsettled` (its command still being read), and
- * its path ended saying no end as a test names it in `unsaid`.
+ * (`heldWhen`). A session is settled unless a test names it in `unsettled` (its command still
+ * being read), and its path ended saying no end as a test names it in `unsaid`.
  */
 const standInSessions = (secrets: SecretSource) => {
   const calls: SessionCall[] = [];
   const heldAt = new Map<SessionCall, readonly string[]>();
-  const writes: string[] = [];
-  const gate: WriteGate = { wait: () => Effect.void };
   const unsettled = new Set<string>();
   const unsaid = new Map<string, UnsaidEnd>();
   const record = (call: SessionCall) =>
@@ -296,12 +282,6 @@ const standInSessions = (secrets: SecretSource) => {
     stop: (sessionId) => record({ kind: 'stop', sessionId }),
     fail: (sessionId, error) => record({ kind: 'fail', sessionId, error }),
     abandon: (sessionId) => record({ kind: 'abandon', sessionId }),
-    writeGitToken: (sessionId, token) =>
-      record({ kind: 'writeGitToken', sessionId, token }).pipe(
-        Effect.andThen(Effect.sync(() => void writes.push(`begin ${token}`))),
-        Effect.andThen(Effect.suspend(() => gate.wait(token))),
-        Effect.andThen(Effect.sync(() => void writes.push(`end ${token}`))),
-      ),
     leaveAll: record({ kind: 'leaveAll' }),
     settled: (sessionId) => !unsettled.has(sessionId),
     endsUnsaid: (sessionId) => unsaid.get(sessionId) ?? null,
@@ -319,7 +299,7 @@ const standInSessions = (secrets: SecretSource) => {
     );
   const heldWhen = (call: SessionCall | undefined): readonly string[] =>
     call === undefined ? [] : (heldAt.get(call) ?? []);
-  return { sessions, calls, of, heldWhen, writes, gate, unsettled, unsaid };
+  return { sessions, calls, of, heldWhen, unsettled, unsaid };
 };
 
 type Rig = {
@@ -430,7 +410,7 @@ const holdS1 = (rig: Rig) =>
   });
 
 describe('the work: a start', () => {
-  it('is claimed at its number and started, its key and token in the secrets', () =>
+  it('is claimed at its number and started, its relay token in the secrets', () =>
     withWork((rig) =>
       Effect.gen(function* () {
         yield* holdS1(rig);
@@ -440,12 +420,8 @@ describe('the work: a start', () => {
         const [started] = rig.sessions.of('start', 's1');
         expect(started?.kind === 'start' && started.claim.lease).toBe(4);
         // Held before the session starts, so its first line is scrubbed.
-        expect(rig.sessions.heldWhen(started)).toEqual(
-          expect.arrayContaining([MODEL_KEY, GIT_TOKEN]),
-        );
-        expect(rig.secrets.values()).toEqual(
-          expect.arrayContaining([POOL_TOKEN, MODEL_KEY, GIT_TOKEN]),
-        );
+        expect(rig.sessions.heldWhen(started)).toEqual(expect.arrayContaining([RELAY_TOKEN]));
+        expect(rig.secrets.values()).toEqual(expect.arrayContaining([POOL_TOKEN, RELAY_TOKEN]));
         expect(rig.work.leaseOf('s1')).toEqual({ runnerId: RUNNER_ID, lease: 4 });
         expect(rig.work.held()).toEqual([
           expect.objectContaining({ sessionId: 's1', lease: 4, repository: true }),
@@ -459,13 +435,12 @@ describe('the work: a start', () => {
       }),
     ));
 
-  it('holds no token for a session with no repository', () =>
+  it('holds the relay token for a session with no repository too', () =>
     withWork(
       (rig) =>
         Effect.gen(function* () {
           yield* holdS1(rig);
-          expect(rig.secrets.values()).toContain(MODEL_KEY);
-          expect(rig.secrets.values()).not.toContain(GIT_TOKEN);
+          expect(rig.secrets.values()).toContain(RELAY_TOKEN);
           expect(rig.work.held()[0]?.repository).toBe(false);
         }),
       {
@@ -585,7 +560,7 @@ describe('the work: a start', () => {
           // Never claimed again: the cell would answer the same, and the reader refuse it again.
           expect(rig.cell.of('claim', 's1')).toHaveLength(1);
           expect(rig.cell.of('giveUp', 's1').map(({ call }) => call)).toEqual([
-            { runnerId: RUNNER_ID, lease: 3, reason: 'claim_unreadable', field: 'gitToken.token' },
+            { runnerId: RUNNER_ID, lease: 3, reason: 'claim_unreadable', field: 'relay.token' },
           ]);
           expect(rig.sessions.calls).toEqual([]);
           expect(rig.book.size()).toBe(0);
@@ -878,74 +853,6 @@ describe('the work: a keeper', () => {
       },
     ));
 
-  it('holds a fresh token in the secrets, the old one too, and writes it to the sandbox', () =>
-    withWork(
-      (rig) =>
-        Effect.gen(function* () {
-          yield* holdS1(rig);
-          yield* until('written', () => rig.sessions.of('writeGitToken', 's1').length === 1);
-          expect(rig.sessions.of('writeGitToken', 's1')).toEqual([
-            { kind: 'writeGitToken', sessionId: 's1', token: FRESH_TOKEN },
-          ]);
-          expect(rig.sessions.heldWhen(rig.sessions.of('writeGitToken', 's1')[0])).toContain(
-            FRESH_TOKEN,
-          );
-          expect(rig.secrets.values()).toEqual(
-            expect.arrayContaining([MODEL_KEY, GIT_TOKEN, FRESH_TOKEN]),
-          );
-        }),
-      {
-        script: (script) => {
-          let first = true;
-          script.renew = () => {
-            const fresh = first;
-            first = false;
-            return renewalIn(
-              2,
-              fresh ? { gitToken: { token: FRESH_TOKEN, expiresAt: nowSeconds() + 3600 } } : {},
-            );
-          };
-        },
-      },
-    ));
-
-  it("writes a session's fresh tokens one after another, in the order they came", () => {
-    let renewals = 0;
-    return withWork(
-      (rig) =>
-        Effect.gen(function* () {
-          const firstWritten = yield* Deferred.make<void>();
-          rig.sessions.gate.wait = (token) =>
-            token === FRESH_TOKEN ? Deferred.await(firstWritten) : Effect.void;
-          yield* holdS1(rig);
-          yield* until('both tokens held', () => rig.secrets.values().includes(SECOND_TOKEN));
-          yield* pause(100);
-          // The second waits for the first, which the sandbox has not finished writing.
-          expect(rig.sessions.writes).toEqual([`begin ${FRESH_TOKEN}`]);
-          yield* Deferred.succeed(firstWritten, undefined);
-          yield* until('both written', () => rig.sessions.writes.length === 4);
-          expect(rig.sessions.writes).toEqual([
-            `begin ${FRESH_TOKEN}`,
-            `end ${FRESH_TOKEN}`,
-            `begin ${SECOND_TOKEN}`,
-            `end ${SECOND_TOKEN}`,
-          ]);
-        }),
-      {
-        script: (script) => {
-          script.renew = () => {
-            renewals += 1;
-            const token = renewals === 1 ? FRESH_TOKEN : renewals === 2 ? SECOND_TOKEN : null;
-            return renewalIn(
-              2,
-              token === null ? {} : { gitToken: { token, expiresAt: nowSeconds() + 3600 } },
-            );
-          };
-        },
-      },
-    );
-  });
-
   it('acts on no renewal whose lease was lost while the cell answered it', () =>
     withWork(
       (rig) =>
@@ -953,18 +860,11 @@ describe('the work: a keeper', () => {
           yield* holdS1(rig);
           rig.cell.script.renew = () => {
             rig.book.lose('s1', 4);
-            return renewalIn(2, {
-              stop: true,
-              gitToken: { token: FRESH_TOKEN, expiresAt: nowSeconds() + 3600 },
-            });
+            return renewalIn(2, { stop: true });
           };
           yield* until('abandoned', () => rig.sessions.of('abandon', 's1').length === 1);
           yield* until('dropped', () => rig.book.size() === 0);
           expect(rig.sessions.of('stop')).toEqual([]);
-          expect(rig.sessions.of('writeGitToken')).toEqual([]);
-          expect(rig.sessions.heldWhen(rig.sessions.of('abandon', 's1')[0])).not.toContain(
-            FRESH_TOKEN,
-          );
           expect(rig.secrets.values()).toEqual([POOL_TOKEN]);
         }),
       {
@@ -982,7 +882,7 @@ describe('the work: a keeper', () => {
           yield* until('abandoned', () => rig.sessions.of('abandon', 's1').length === 1);
           // Still held as the sessions are told, so a last line read meanwhile is scrubbed.
           expect(rig.sessions.heldWhen(rig.sessions.of('abandon', 's1')[0])).toEqual(
-            expect.arrayContaining([MODEL_KEY, GIT_TOKEN]),
+            expect.arrayContaining([RELAY_TOKEN]),
           );
           yield* until('dropped', () => rig.book.size() === 0);
           const lostAt = rig.cell.calls.length;
@@ -1136,13 +1036,13 @@ describe('the work: a release', () => {
           yield* until('end said', () => rig.book.endStateOf('s1') === 'said');
           yield* pause(150);
           expect(rig.cell.of('release')).toEqual([]);
-          expect(rig.secrets.values()).toEqual(expect.arrayContaining([MODEL_KEY, GIT_TOKEN]));
+          expect(rig.secrets.values()).toEqual(expect.arrayContaining([RELAY_TOKEN]));
 
           updates = 'applied';
           yield* until('end applied', () => rig.book.endStateOf('s1') === 'applied');
           yield* pause(150);
           expect(rig.cell.of('release')).toEqual([]);
-          expect(rig.secrets.values()).toEqual(expect.arrayContaining([MODEL_KEY, GIT_TOKEN]));
+          expect(rig.secrets.values()).toEqual(expect.arrayContaining([RELAY_TOKEN]));
 
           rig.copies.set('s1', 'sealed');
           yield* until('released', () => rig.cell.of('release', 's1').length === 1);
@@ -1183,7 +1083,7 @@ describe('the work: a release', () => {
         yield* until('end applied', () => rig.book.endStateOf('s1') === 'applied');
         yield* pause(150);
         expect(rig.cell.of('release')).toEqual([]);
-        expect(rig.secrets.values()).toEqual(expect.arrayContaining([MODEL_KEY, GIT_TOKEN]));
+        expect(rig.secrets.values()).toEqual(expect.arrayContaining([RELAY_TOKEN]));
         expect(rig.work.leaseOf('s1')).toEqual({ runnerId: RUNNER_ID, lease: 4 });
 
         rig.sessions.unsettled.delete('s1');
@@ -1384,22 +1284,21 @@ describe('the work: a renewal it cannot read', () => {
   const unreadableLines = (rig: Rig) =>
     rig.logged.filter((line) => line.includes('renewal of lease 4 could not be read'));
 
-  it('logs it once, the field alone, and renews on, failing nothing while its git token has time left', () => {
+  it('logs it once, the field alone, and renews on, failing nothing', () => {
     let unreadable = 3;
     return withWork(
       (rig) =>
         Effect.gen(function* () {
           yield* holdS1(rig);
           yield* until('renewed', () => rig.cell.of('renew', 's1').length > 4);
-          // A stop still comes by the long poll; what a renewal brings besides is its expiry and a
-          // fresh token, and the token the session holds has its hour.
+          // A stop still comes by the long poll; what a renewal brings besides is its expiry.
           expect(rig.sessions.of('fail', 's1')).toEqual([]);
           expect(rig.sessions.of('stop', 's1')).toEqual([]);
           expect(rig.sessions.of('abandon')).toEqual([]);
           expect(rig.work.leaseOf('s1')).toEqual({ runnerId: RUNNER_ID, lease: 4 });
           const lines = unreadableLines(rig);
           expect(lines).toHaveLength(1);
-          expect(lines[0]).toContain('(`gitToken.token`)');
+          expect(lines[0]).toContain('(`relay.token`)');
         }),
       {
         script: (script) => {
@@ -1411,89 +1310,6 @@ describe('the work: a renewal it cannot read', () => {
       },
     );
   });
-
-  it('fails its session once, in words, when its git token is about to run out with no fresher one heard', () => {
-    let renewals = 0;
-    return withWork(
-      (rig) =>
-        Effect.gen(function* () {
-          yield* holdS1(rig);
-          yield* until('renewed', () => rig.cell.of('renew', 's1').length > 6);
-          expect(rig.sessions.of('fail', 's1')).toEqual([
-            { kind: 'fail', sessionId: 's1', error: RENEWAL_UNREADABLE },
-          ]);
-          expect(RENEWAL_UNREADABLE).toContain('could not read');
-          // Only once a renewal could not be read: the two read before it failed nothing.
-          const failedAt = rig.logged.findIndex((line) => line.includes('its git token runs out'));
-          expect(failedAt).toBeGreaterThan(rig.logged.indexOf(unreadableLines(rig)[0] ?? ''));
-          // Its renewals go on until it is let go, as any ended session's.
-          expect(rig.sessions.of('stop', 's1')).toEqual([]);
-          expect(rig.sessions.of('abandon')).toEqual([]);
-          expect(rig.work.leaseOf('s1')).toEqual({ runnerId: RUNNER_ID, lease: 4 });
-        }),
-      {
-        script: (script) => {
-          // A token with less than the margin left: the fresh one the cell brought for it is lost.
-          script.claim = (sessionId, call) =>
-            claimOf(sessionId, call.lease + 1, { tokenExpiresIn: 30 });
-          script.renew = () => {
-            renewals += 1;
-            return renewals === 3 || renewals === 4 ? UNREADABLE : renewalIn(1);
-          };
-        },
-      },
-    );
-  });
-
-  it('fails nothing once a fresh git token is read after it', () => {
-    let renewals = 0;
-    return withWork(
-      (rig) =>
-        Effect.gen(function* () {
-          yield* holdS1(rig);
-          yield* until('renewed', () => rig.cell.of('renew', 's1').length > 5);
-          // The token read after the unreadable renewal is the one the session holds: it runs out
-          // within the margin, but nothing of it went unheard.
-          expect(rig.sessions.of('writeGitToken', 's1').map((call) => call.kind)).toEqual([
-            'writeGitToken',
-          ]);
-          expect(unreadableLines(rig)).toHaveLength(1);
-          expect(rig.sessions.of('fail', 's1')).toEqual([]);
-        }),
-      {
-        script: (script) => {
-          script.renew = () => {
-            renewals += 1;
-            if (renewals === 1) return UNREADABLE;
-            if (renewals === 2) {
-              return renewalIn(1, {
-                gitToken: { token: FRESH_TOKEN, expiresAt: nowSeconds() + 30 },
-              });
-            }
-            return renewalIn(1);
-          };
-        },
-      },
-    );
-  });
-
-  it('fails nothing for a session with no git token', () =>
-    withWork(
-      (rig) =>
-        Effect.gen(function* () {
-          yield* holdS1(rig);
-          yield* until('renewed', () => rig.cell.of('renew', 's1').length > 4);
-          expect(unreadableLines(rig)).toHaveLength(1);
-          expect(rig.sessions.of('fail', 's1')).toEqual([]);
-        }),
-      {
-        script: (script) => {
-          script.claim = (sessionId, call) =>
-            claimOf(sessionId, call.lease + 1, { repository: false });
-          script.renew = () => UNREADABLE;
-        },
-      },
-    ));
 });
 
 describe('the update sender', () => {
@@ -1737,7 +1553,7 @@ describe('the work: a takeover', () => {
       claimOf(sessionId, call.lease + 1, { takeover: takeoverOf() });
   };
 
-  it('claims one offered while the runner takes them over, and takes it over, its key and token in the secrets first', () =>
+  it('claims one offered while the runner takes them over, and takes it over, its relay token in the secrets first', () =>
     withWork(
       (rig) =>
         Effect.gen(function* () {
@@ -1749,9 +1565,7 @@ describe('the work: a takeover', () => {
           const [taken] = rig.sessions.of('takeOver', 's1');
           expect(taken?.kind === 'takeOver' && taken.claim.takeover).toEqual(takeoverOf());
           expect(rig.sessions.of('start')).toEqual([]);
-          expect(rig.sessions.heldWhen(taken)).toEqual(
-            expect.arrayContaining([MODEL_KEY, GIT_TOKEN]),
-          );
+          expect(rig.sessions.heldWhen(taken)).toEqual(expect.arrayContaining([RELAY_TOKEN]));
           expect(rig.work.leaseOf('s1')).toEqual({ runnerId: RUNNER_ID, lease: 4 });
         }),
       { takeovers: true, script: offeringTakeover },
@@ -2014,49 +1828,6 @@ describe('the work: a takeover', () => {
         script: (script) => {
           script.update = (_sessionId, call) =>
             call.lease === 4 ? { later: Deferred.await(lateAnswer) } : 'applied';
-        },
-      },
-    );
-  });
-
-  it('writes no fresh token heard under a lease it lost once it holds another', () => {
-    let renewals = 0;
-    return withWork(
-      (rig) =>
-        Effect.gen(function* () {
-          const firstWritten = yield* Deferred.make<void>();
-          rig.sessions.gate.wait = (token) =>
-            token === FRESH_TOKEN ? Deferred.await(firstWritten) : Effect.void;
-          yield* holdS1(rig);
-          // Two fresh tokens under 4: the second waits for the first, which the sandbox is
-          // still writing.
-          yield* until('both tokens held', () => rig.secrets.values().includes(SECOND_TOKEN));
-          yield* pause(100);
-          expect(rig.sessions.writes).toEqual([`begin ${FRESH_TOKEN}`]);
-          yield* lostThenTakenBack(rig);
-          yield* Deferred.succeed(firstWritten, undefined);
-          yield* until('the second given up', () =>
-            rig.logged.includes(
-              'session s1: a fresh git token heard under lease 4 is not written: it holds lease 7',
-            ),
-          );
-          yield* pause(200);
-          expect(rig.sessions.of('writeGitToken', 's1')).toEqual([
-            { kind: 'writeGitToken', sessionId: 's1', token: FRESH_TOKEN },
-          ]);
-          expect(rig.sessions.writes).toEqual([`begin ${FRESH_TOKEN}`, `end ${FRESH_TOKEN}`]);
-        }),
-      {
-        takeovers: true,
-        script: (script) => {
-          script.renew = () => {
-            renewals += 1;
-            const token = renewals === 1 ? FRESH_TOKEN : renewals === 2 ? SECOND_TOKEN : null;
-            return renewalIn(
-              2,
-              token === null ? {} : { gitToken: { token, expiresAt: nowSeconds() + 3600 } },
-            );
-          };
         },
       },
     );

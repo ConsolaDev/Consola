@@ -296,6 +296,9 @@ describe('a mention in the thread of an open request, through the whole API', ()
       RUNNER_SECRET: 'sprocket-runner-secret-0123456789abcdef',
       PASS_PRIVATE_KEY: JSON.stringify(passJwk),
       SESSION_SECRETS_KEY: randomBytes(32).toString('base64'),
+      RELAY_SECRET: 'sprocket-slack-test-relay-secret-0123456789ab',
+      RELAY_URL: 'http://127.0.0.1:3300',
+      RELAY_INTERNAL_URL: 'http://127.0.0.1:3301',
     });
     await installSlackApp();
     const { links, requests } = createSlackStores(harness.db.company);

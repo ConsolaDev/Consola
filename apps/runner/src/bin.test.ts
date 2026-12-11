@@ -9,7 +9,6 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   conversationRecordHead,
-  GIT_TOKEN_MAX,
   isRunnerId,
   REDACTED,
   RUNNER_SLOTS_MAX,
@@ -34,12 +33,7 @@ import {
   UsageError,
 } from './bin.ts';
 import { effectLog } from './core/log.ts';
-import {
-  GIT_TOKEN_FILE,
-  GIT_TOKEN_NEXT_FILE,
-  NO_LONGER_READ,
-  RUNNER_SECRET_VARIABLES,
-} from './core/runnerDecisions.ts';
+import { NO_LONGER_READ, RUNNER_SECRET_VARIABLES } from './core/runnerDecisions.ts';
 import { makeSessionSecrets } from './core/sessionSecrets.ts';
 import {
   LocalProvider,
@@ -47,7 +41,7 @@ import {
   SANDBOX_RECORD_FILE,
   STAND_IN_HOST,
 } from './testing/localProvider.ts';
-import { madeUpGitToken } from './testing/gitTokens.ts';
+import { madeUpRelayToken } from './testing/relayTokens.ts';
 import { StandInCell } from './testing/standInCell.ts';
 import type { CellCall, StandInClaim } from './testing/standInCell.ts';
 import { STAND_IN_RECORD_STARTED_AT, standInRecordEvents } from './testing/standInRecord.ts';
@@ -235,12 +229,11 @@ const LEFTOVER_ENV: NodeJS.ProcessEnv = {
   ANTHROPIC_API_KEY: RUNNER_ANTHROPIC_KEY,
 };
 
-/** What a session's claim brings: the workspace's model key and a git token, made up. */
-const CLAIM_MODEL_KEY = 'sk-ant-sprocket-claim-0123456789';
-/** In the shape of GitHub's stateless installation tokens: 520 characters (`madeUpGitToken`). */
-const CLAIM_GIT_TOKEN = madeUpGitToken('claim');
+/** What a session's claim brings: its session relay URL and bearer token, made up. */
+const CLAIM_RELAY_URL = 'https://relay.sprocket.test';
+const CLAIM_RELAY_TOKEN = madeUpRelayToken('claim');
 /** Every secret a runner holding a session holds: none may reach its log or a call it makes. */
-const SESSION_SECRETS = [RUNNER_SECRET, CLAIM_MODEL_KEY, CLAIM_GIT_TOKEN];
+const SESSION_SECRETS = [RUNNER_SECRET, CLAIM_RELAY_TOKEN];
 
 const RUNNER_ID = 'runner-sprocket-1';
 
@@ -266,7 +259,7 @@ const temporaryFolder = Effect.acquireRelease(
   (folder) => Effect.sync(() => rmSync(folder, { recursive: true, force: true })),
 );
 
-/** A session's claim on `sprocket/catalog-portal`, with the made-up key and token. */
+/** A session's claim on `sprocket/catalog-portal`, with the made-up session relay. */
 const claimOf = (sessionId: string): StandInClaim => {
   const { publicKey } = generateKeyPairSync('ed25519');
   const start: SessionStart = {
@@ -279,8 +272,7 @@ const claimOf = (sessionId: string): StandInClaim => {
   };
   return {
     start,
-    modelKey: CLAIM_MODEL_KEY,
-    gitToken: { token: CLAIM_GIT_TOKEN, expiresAt: 4_102_444_800 },
+    relay: { url: CLAIM_RELAY_URL, token: CLAIM_RELAY_TOKEN },
   };
 };
 
@@ -374,7 +366,7 @@ const SPOILING_HOST = JSON.stringify([
 
 describe('consola-runner', () => {
   it(
-    "runs a session from its claim in a local sandbox: polls with the pool's token, claims at the number offered, names the sandbox, writes the git token's file, says running at the host's address and copies the record out; on SIGTERM leaves it running for another runner to take over, saying no end, sealing nothing, letting no lease go, and exits 0",
+    "runs a session from its claim in a local sandbox: polls with the pool's token, claims at the number offered, names the sandbox, writes no git token file, says running at the host's address and copies the record out; on SIGTERM leaves it running for another runner to take over, saying no end, sealing nothing, letting no lease go, and exits 0",
     () =>
       Effect.gen(function* () {
         const cell = yield* standInCell;
@@ -424,11 +416,11 @@ describe('consola-runner', () => {
           sandboxId: expect.stringMatching(/^local-[0-9a-f]{8}$/),
           update: { type: 'session.update', sessionId },
         });
-        // The claim's token is in the sandbox's file, moved into place whole.
+        // No git token file is written into the sandbox: git and model calls go through the relay.
         const sandboxId = updatesOf(cell, sessionId)[0]?.sandboxId ?? '';
         const sandbox = join(root, sandboxId);
-        expect(readFileSync(join(sandbox, GIT_TOKEN_FILE), 'utf8')).toBe(`${CLAIM_GIT_TOKEN}\n`);
-        expect(existsSync(join(sandbox, GIT_TOKEN_NEXT_FILE))).toBe(false);
+        expect(existsSync(join(sandbox, 'workspace', '.consola', 'git-token'))).toBe(false);
+        expect(existsSync(join(sandbox, 'workspace', '.consola', 'git-token.next'))).toBe(false);
 
         // The head and the events the host printed after `ready`, in the record's first batch.
         expect(
@@ -827,12 +819,11 @@ describe('consola-runner and a claim it cannot read', () => {
           { ...RUNNER_ENV, TMPDIR: folder },
         );
         yield* awaitCall(cell, 'a poll', (call) => (call.route === 'work' ? call : undefined));
-        // A token past even the generous cap: the runner's reader refuses the claim, as it refused
-        // every claim with GitHub's stateless tokens while the cap was 255.
+        // A relay token outside the 64-character base64url shape: the runner's reader refuses the claim.
         const sessionId = 'session-sprocket-unreadable';
-        const unreadable = `${CLAIM_GIT_TOKEN}${'x'.repeat(GIT_TOKEN_MAX)}`;
+        const unreadable = `${CLAIM_RELAY_TOKEN}extra`;
         const claim = claimOf(sessionId);
-        cell.offerStart({ ...claim, gitToken: { token: unreadable, expiresAt: 4_102_444_800 } }, 3);
+        cell.offerStart({ ...claim, relay: { url: CLAIM_RELAY_URL, token: unreadable } }, 3);
         expect(
           yield* awaitCall(cell, 'the give-up', (call) =>
             call.route === 'giveUp' ? call : undefined,
@@ -844,7 +835,7 @@ describe('consola-runner and a claim it cannot read', () => {
             runnerId: RUNNER_ID,
             lease: 3,
             reason: 'claim_unreadable',
-            field: 'gitToken.token',
+            field: 'relay.token',
           },
         });
         // Claimed once, never again, and nothing started or said of the session.
@@ -1123,15 +1114,15 @@ describe('parseRunnerArgs', () => {
     for (const value of Object.values(values)) expect(logged.text()).not.toContain(value);
   });
 
-  it('holds a session’s key and token only while the session is held', () => {
+  it('holds a session’s relay token only while the session is held', () => {
     const { secrets } = parse(flags);
     const logged = memoryLog({ service: 'runner', secrets: () => secrets.values() });
     // Of no credential's shape, which the log takes out whatever the set holds.
-    secrets.add('session-sprocket-1', ['sprocket-claim-model-key', 'sprocket-claim-git-token']);
-    logged.log.info('sprocket-claim-model-key');
+    secrets.add('session-sprocket-1', ['sprocket-claim-relay-token']);
+    logged.log.info('sprocket-claim-relay-token');
     secrets.forget('session-sprocket-1');
-    logged.log.info('sprocket-claim-model-key');
-    expect(logged.messages()).toEqual([REDACTED, 'sprocket-claim-model-key']);
+    logged.log.info('sprocket-claim-relay-token');
+    expect(logged.messages()).toEqual([REDACTED, 'sprocket-claim-relay-token']);
   });
 
   it('fills the secret set its caller hands it, which the log reads, and holds every secret-named field of what it read', () => {

@@ -78,8 +78,8 @@ export const SESSION_UPDATE_MAX_BYTES = 4 * 1024 * 1024;
  * about 32 MiB: every text at its cap, each character one JSON writes in six bytes (`\u0001`), so
  * an agent run's `prompt` and its 16 agents' `instructions` at `AGENT_RUN_PROMPT_MAX` characters
  * each (about 25 MiB of it), `AGENT_RUN_FILES_MAX_BYTES` characters of files' content, 128 paths of
- * 300 characters and 16 descriptions of 1,000. The model key and the git token add less than a
- * KiB. The start's `workspaceId`, `passPublicKeyPem` and `repository` have no cap in the protocol:
+ * 300 characters and 16 descriptions of 1,000. The relay address and token add less than a KiB.
+ * The start's `workspaceId`, `passPublicKeyPem` and `repository` have no cap in the protocol:
  * the cell's own are short (an id, an Ed25519 key's PEM, a GitHub repository's name), and the
  * 8 MiB of room above the rest holds them.
  */

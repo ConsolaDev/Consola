@@ -9,7 +9,6 @@ import { SESSION_TEMPLATE, isSandboxId } from '@consola/runner-protocol';
 import type { ProviderCommand, ProviderSandbox } from '@consola/sandbox';
 import {
   FOLLOW_FROM_VARIABLE,
-  GIT_TOKEN_FILE,
   RUNNER_SECRET_VARIABLES,
   SESSION_FINISH_ARGV,
   SESSION_FOLLOW_ARGV,
@@ -21,6 +20,7 @@ import {
   SANDBOX_RECORD_FILE,
   STAND_IN_HOST,
 } from './localProvider.ts';
+import { madeUpRelayToken } from './relayTokens.ts';
 
 /** The runner's own variables, as its process holds them: none may reach a sandbox. */
 const RUNNER_VARIABLES: Record<string, string> = {
@@ -32,11 +32,14 @@ const RUNNER_VARIABLES: Record<string, string> = {
 };
 
 /** A sandbox's own variables, as `sandboxEnvFor` gives a claude session. */
+const SANDBOX_RELAY_TOKEN = madeUpRelayToken('sandbox');
 const SANDBOX_VARIABLES: Record<string, string> = {
   CONSOLA_SESSION_ID: 'session-sprocket-local-1',
   CONSOLA_HARNESS: 'claude',
-  GIT_TOKEN: 'ghp_sprocketSandboxToken0123456789',
-  ANTHROPIC_API_KEY: 'sk-ant-sprocket-sandbox-0123456789',
+  CONSOLA_RELAY_URL: 'https://relay.sprocket.test',
+  CONSOLA_RELAY_TOKEN: SANDBOX_RELAY_TOKEN,
+  ANTHROPIC_BASE_URL: 'https://relay.sprocket.test/model/claude',
+  ANTHROPIC_AUTH_TOKEN: SANDBOX_RELAY_TOKEN,
 };
 
 /** A point to follow from, as a runner taking a session over hands `consola-session-follow`. */
@@ -197,28 +200,20 @@ describe('LocalProvider', () => {
     for (const value of Object.values(RUNNER_VARIABLES)) expect(printed).not.toContain(value);
   });
 
-  it('moves a file within the sandbox with mv -f, as the shell of a sandbox would, and runs nothing else but the template', async () => {
+  it('runs nothing outside the template scripts and printenv', async () => {
     const provider = new LocalProvider();
     const sandbox = await provider.create({ template: SESSION_TEMPLATE, env: SANDBOX_VARIABLES });
     const exitOf = async (argv: readonly string[]) => {
       const { exitCode, stderr } = await run(sandbox, argv);
       return { exitCode, stderr };
     };
-    const next = `${GIT_TOKEN_FILE}.next`;
-    await sandbox.writeFile(next, new TextEncoder().encode('ghs_sprocketOld0123\n'));
-    expect(await exitOf(['mv', '-f', next, GIT_TOKEN_FILE])).toEqual({ exitCode: 0, stderr: '' });
-    // Moved over a file that is there, as a fresh token replaces the last.
-    await sandbox.writeFile(next, new TextEncoder().encode('ghs_sprocketFresh0123\n'));
-    expect((await exitOf(['mv', '-f', next, GIT_TOKEN_FILE])).exitCode).toBe(0);
-    expect(new TextDecoder().decode(await sandbox.readFile(GIT_TOKEN_FILE))).toBe(
-      'ghs_sprocketFresh0123\n',
-    );
-    await expect(sandbox.readFile(next)).rejects.toThrow(/no file/);
-    // Nothing to move: mv's own failure.
-    expect((await exitOf(['mv', '-f', next, GIT_TOKEN_FILE])).exitCode).toBe(1);
-    // Any other command, mv without -f included, is not on the template.
-    expect((await exitOf(['mv', next, GIT_TOKEN_FILE])).exitCode).toBe(127);
-    expect((await exitOf(['cat', GIT_TOKEN_FILE])).exitCode).toBe(127);
+    const file = '/workspace/.consola/note.txt';
+    await sandbox.writeFile(file, new TextEncoder().encode('hello sprocket\n'));
+    expect(new TextDecoder().decode(await sandbox.readFile(file))).toBe('hello sprocket\n');
+    await expect(sandbox.readFile('/workspace/.consola/missing.txt')).rejects.toThrow(/no file/);
+    // Any command other than the template's scripts and printenv is not on the template.
+    expect((await exitOf(['mv', '-f', file, '/workspace/.consola/other.txt'])).exitCode).toBe(127);
+    expect((await exitOf(['cat', file])).exitCode).toBe(127);
     await sandbox.stop();
   });
 
@@ -289,17 +284,10 @@ describe('LocalProvider', () => {
       for (const value of Object.values(RUNNER_VARIABLES)) {
         if (!Object.values(SANDBOX_VARIABLES).includes(value)) expect(printed).not.toContain(value);
       }
-      // The same folder: what one handle writes, the other moves and reads.
-      await made.writeFile(
-        `${GIT_TOKEN_FILE}.next`,
-        new TextEncoder().encode('ghs_sprocket0123\n'),
-      );
-      expect(
-        (await run(attached, ['mv', '-f', `${GIT_TOKEN_FILE}.next`, GIT_TOKEN_FILE])).exitCode,
-      ).toBe(0);
-      expect(new TextDecoder().decode(await made.readFile(GIT_TOKEN_FILE))).toBe(
-        'ghs_sprocket0123\n',
-      );
+      // The same folder: what one handle writes, the other reads.
+      const note = '/workspace/.consola/note.txt';
+      await made.writeFile(note, new TextEncoder().encode('sprocket-attached\n'));
+      expect(new TextDecoder().decode(await attached.readFile(note))).toBe('sprocket-attached\n');
       // A command seen to end leaves the record: a stop signals only what may still run.
       expect(recordIn(root, made.id).pids).toEqual([]);
       // Nothing that is not a local sandbox's id reaches the root.

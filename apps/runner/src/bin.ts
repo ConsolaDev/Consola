@@ -4,8 +4,8 @@
  * sessions it is offered from the shared pool, and runs each in a sandbox of its own, whose
  * template's start script runs the session's host (`consola-host session`, `@consola/host`), or
  * takes over a session whose runner went away, following its host again in its sandbox. It runs
- * no conversation itself, and holds no workspace's credential: each session's model key and git
- * token come with its claim.
+ * no conversation itself, and holds no workspace's credential: each session receives only a
+ * session relay token with its claim, never raw model keys or git tokens.
  *
  *   consola-runner --api-url <https://… | http://127.0.0.1:<port>> [--runner-id <id>]
  *     [--slots <n, default 10>] [--harnesses <claude,codex>]
@@ -74,8 +74,8 @@ const USAGE = `Usage:
   --runner-id names this runner (default runner-<12 hex>, new each start: the lease decides who
   seals a session, so it need not stay the same).
   It reads CONSOLA_RUNNER_SECRET (the pool's secret), E2B_API_KEY (its sandboxes' provider) and
-  CONSOLA_SESSION_TEMPLATE (default consola-session). A session's model key and git token come
-  with its claim from the API, never from this environment.`;
+  CONSOLA_SESSION_TEMPLATE (default consola-session). Each session's relay token comes with its
+  claim from the API, never raw model keys or git tokens from this environment.`;
 
 /** The command line did not say what to run. `problem` names what is wrong, never a secret. */
 export class UsageError extends Schema.TaggedError<UsageError>()('UsageError', {
@@ -120,7 +120,7 @@ export type RunnerArgs = {
   readonly harnesses: readonly Harness[];
   /**
    * The secrets the runner scrubs: its own (`RUNNER_SECRET_VARIABLES`) now, and each held
-   * session's key and tokens added at its claim and forgotten at its release.
+   * session's relay token and sandbox headers added at its claim and forgotten at its release.
    */
   readonly secrets: SessionSecrets;
   /** A session host's idle minutes. */
@@ -176,8 +176,8 @@ const writeStderr = (line: string): void => {
 /**
  * The runner's one log: a JSON line per event on stderr, written synchronously (`writeStderr`),
  * each scrubbed by `@consola/logging` of every value `secrets` holds as it is written (the
- * runner's own, the pool's secret and the E2B key, for good; each held session's model key, git
- * tokens and sandbox headers until its release), as it is, URL-encoded and JSON-escaped.
+ * runner's own, the pool's secret and the E2B key, for good; each held session's relay token and
+ * sandbox headers until its release), as it is, URL-encoded and JSON-escaped.
  */
 export const runnerLog = (secrets: SecretSource): Log =>
   effectLog(
@@ -229,7 +229,7 @@ export const parseRunnerArgs = (
     // Said right after argv parses, so it shows beside any start failure below.
     for (const name of leftoverVariables(env)) {
       yield* log.warn(
-        `${name} is set but no longer read: a session's keys and tokens come with its claim from the API.`,
+        `${name} is set but no longer read: each session reaches models and GitHub through the relay with a session token from the API.`,
       );
     }
     if (parsed.positionals.length > 0) {
@@ -506,8 +506,8 @@ export const runnerCommand = (
 /**
  * The error line the runner stops on when it fails, on `log`, which is scrubbed of the runner's
  * own secrets (the pool's secret and the E2B key) for as long as it runs. A failure while it ran
- * is a `RunnerFailed`, scrubbed already of every secret it held then, a session's model key and
- * git tokens among them (`runUntilStopped`), since its stop forgets them. Anything else, a defect
+ * is a `RunnerFailed`, scrubbed already of every secret it held then, a session's relay token
+ * among them (`runUntilStopped`), since its stop forgets them. Anything else, a defect
  * outside the work and its copies, is logged as its cause.
  */
 const sayFailure = (log: Log, cause: Cause.Cause<unknown>): Effect.Effect<void> => {

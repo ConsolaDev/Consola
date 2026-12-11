@@ -875,6 +875,9 @@ importers:
       '@consola/host':
         specifier: workspace:*
         version: link:../host
+      '@consola/relay':
+        specifier: workspace:*
+        version: link:../../apps/relay
       '@consola/runner':
         specifier: workspace:*
         version: link:../../apps/runner

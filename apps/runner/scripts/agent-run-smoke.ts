@@ -11,17 +11,16 @@
  * the seven calls of the shared pool, the bearer `CONSOLA_RUNNER_SECRET`), starts the runner
  * (`consola-runner --api-url http://127.0.0.1:<port>`) against it, and offers it one session's
  * start carrying the agent run read from the file (`readAgentRun`), with a fresh session id and a
- * fresh Ed25519 key, whose private half signs the passes it prints. The session's claim brings the
- * harness's key and a git token for the repository, which this tool reads from its own environment
- * (`ANTHROPIC_API_KEY` for claude, `OPENAI_API_KEY` for codex, and `GIT_TOKEN`: lines of the
- * `.env` the runner itself never reads), as cloud-api's claim brings the workspace's; the runner's
- * environment gets none of them. Each update is one line on stdout; once the session runs, the
- * host's socket address, the session's id and a fresh pass, for a client to watch the chat with,
- * again every four minutes (a pass lives five) and on SIGUSR1. On the run's `done` or `failed`,
- * the session's end, the timeout or Ctrl-C it asks the runner to stop the session, waits for its
- * end, stops the runner (SIGTERM) and exits: 0 for `done`, 1 otherwise. What it prints is scrubbed
- * of the runner's secrets (`RUNNER_SECRET_VARIABLES`), the key and the token; a pass is printed on
- * purpose.
+ * fresh Ed25519 key, whose private half signs the passes it prints. The session's claim brings a
+ * session relay address and bearer token, which this tool reads from its own environment
+ * (`CONSOLA_RELAY_URL` and `CONSOLA_RELAY_TOKEN`, lines the runner itself never reads), as
+ * cloud-api's claim brings a session's; the runner's environment gets neither. Each update is one
+ * line on stdout; once the session runs, the host's socket address, the session's id and a fresh
+ * pass, for a client to watch the chat with, again every four minutes (a pass lives five) and on
+ * SIGUSR1. On the run's `done` or `failed`, the session's end, the timeout or Ctrl-C it asks the
+ * runner to stop the session, waits for its end, stops the runner (SIGTERM) and exits: 0 for
+ * `done`, 1 otherwise. What it prints is scrubbed of the runner's secrets
+ * (`RUNNER_SECRET_VARIABLES`) and the relay token; a pass is printed on purpose.
  */
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
@@ -31,7 +30,8 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import {
   HARNESSES,
-  isModelKey,
+  isRelayToken,
+  isRelayUrl,
   isRepository,
   PASS_MAX_LIFETIME_SECONDS,
   PASS_TYPE,
@@ -46,12 +46,7 @@ import type {
   SessionUpdate,
 } from '@consola/runner-protocol';
 import { SignJWT } from 'jose';
-import {
-  HARNESS_API_KEYS,
-  NO_LONGER_READ,
-  scrubSecrets,
-  secretValuesOf,
-} from '../src/core/runnerDecisions.ts';
+import { NO_LONGER_READ, scrubSecrets, secretValuesOf } from '../src/core/runnerDecisions.ts';
 import { StandInCell } from '../src/testing/standInCell.ts';
 
 const PACKAGE = join(import.meta.dirname, '..');
@@ -120,16 +115,17 @@ const agentRun: AgentRun = (() => {
 })();
 const secret = process.env.CONSOLA_RUNNER_SECRET ?? '';
 if (secret === '') refuse('CONSOLA_RUNNER_SECRET is not set: the runner and this cell share it.');
-const keyVariable = HARNESS_API_KEYS[harness];
-const modelKey = process.env[keyVariable] ?? '';
-if (!isModelKey(modelKey)) {
-  refuse(`${keyVariable} is not set to a key: the session's claim brings it to the runner.`);
+const relayUrl = process.env.CONSOLA_RELAY_URL ?? '';
+if (!isRelayUrl(relayUrl)) {
+  refuse('CONSOLA_RELAY_URL is not set to a relay URL: the session claim brings it to the runner.');
 }
-const gitToken = process.env.GIT_TOKEN ?? '';
-if (gitToken === '') {
-  refuse(`GIT_TOKEN is not set: the session's claim brings a token for ${repository}.`);
+const relayToken = process.env.CONSOLA_RELAY_TOKEN ?? '';
+if (!isRelayToken(relayToken)) {
+  refuse(
+    'CONSOLA_RELAY_TOKEN is not set to a 64-character base64url relay token: the session claim brings it to the runner.',
+  );
 }
-secrets.push(modelKey, gitToken);
+secrets.push(relayToken);
 const runnerEntry = resolve(values.runner ?? join(PACKAGE, 'src', 'main.ts'));
 
 const sessionId = `agent-run-smoke-${randomUUID()}`;
@@ -250,17 +246,14 @@ cell.onCall((call) => {
 note(`starting session ${sessionId} (${harness}, ${repository}, agent ${agentRun.agent})`);
 cell.offerStart({
   start,
-  modelKey,
-  gitToken: {
-    token: gitToken,
-    // Past this tool's timeout: the stand-in brings no fresh token on a renewal.
-    expiresAt: Math.floor(Date.now() / 1000) + Math.ceil(timeoutMinutes + 60) * 60,
-  },
+  relay: { url: relayUrl, token: relayToken },
 });
 
 /** The runner's environment: this one's, but for what only a claim may bring it. */
 const runnerEnv: NodeJS.ProcessEnv = { ...process.env };
 for (const name of NO_LONGER_READ) delete runnerEnv[name];
+delete runnerEnv.CONSOLA_RELAY_URL;
+delete runnerEnv.CONSOLA_RELAY_TOKEN;
 
 note(`listening as the cell at ${apiUrl}; starting the runner (${runnerEntry})`);
 const runner: ChildProcess = spawn(

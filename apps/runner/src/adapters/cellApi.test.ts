@@ -5,7 +5,6 @@ import type { AddressInfo } from 'node:net';
 import {
   AGENT_RUN_FILES_MAX_BYTES,
   AGENT_RUN_PROMPT_MAX,
-  GIT_TOKEN_MAX,
   SESSION_CLAIM_MAX_BYTES,
   workQueryParams,
 } from '@consola/runner-protocol';
@@ -26,7 +25,7 @@ import { effectLog } from '../core/log.ts';
 import { SAFE_REASON_MAX } from '../core/runnerDecisions.ts';
 import { CellUnreachable, CELL_CALL_TIMEOUT, makeCellApi, WORK_CALL_TIMEOUT } from './cellApi.ts';
 import type { CellApi } from './cellApi.ts';
-import { madeUpGitToken } from '../testing/gitTokens.ts';
+import { madeUpRelayToken } from '../testing/relayTokens.ts';
 
 /**
  * The runner's client of cloud-api's runner routes, against a stand-in cell on loopback: each
@@ -147,8 +146,7 @@ const CLAIM = {
   lease: 3,
   leaseExpiresAt: 1_800_000_090,
   start: START,
-  modelKey: 'sk-ant-sprocket-model-key-0123456789',
-  gitToken: { token: madeUpGitToken('claim'), expiresAt: 1_800_003_600 },
+  relay: { url: 'https://relay.sprocket.test', token: madeUpRelayToken('claim') },
   takeover: null,
 };
 const RENEWAL = { leaseExpiresAt: 1_800_000_180, stop: false };
@@ -222,7 +220,7 @@ describe('the calls about a session', () => {
     const cell = await startCell(() => ({ status: 200, json: CLAIM }));
     const { api } = setUp(cell);
     const claim = await run(api.claim(SESSION, LEASE));
-    expect(claim).toMatchObject({ lease: 3, modelKey: CLAIM.modelKey });
+    expect(claim).toMatchObject({ lease: 3, relay: CLAIM.relay });
     const [seen] = cell.seen;
     expect(seen?.method).toBe('POST');
     expect(seen?.url).toBe(`/api/runner/sessions/${SESSION}/claim`);
@@ -280,7 +278,7 @@ describe('the calls about a session', () => {
   it('give-up posts its call and is given up on 204', async () => {
     const cell = await startCell(() => ({ status: 204 }));
     const { api } = setUp(cell);
-    const call = { ...LEASE, reason: 'claim_unreadable', field: 'gitToken.token' } as const;
+    const call = { ...LEASE, reason: 'claim_unreadable', field: 'relay.token' } as const;
     expect(await run(api.giveUp(SESSION, call))).toBe('given-up');
     expect(cell.seen[0]?.url).toBe(`/api/runner/sessions/${SESSION}/give-up`);
     expect(JSON.parse(cell.seen[0]?.body ?? '')).toEqual(call);
@@ -365,7 +363,7 @@ describe('what each status means', () => {
       const { api, lines } = setUp(
         await startCell(() => ({ status, json: { error: 'not_found' } })),
       );
-      const call = { ...LEASE, reason: 'claim_unreadable', field: 'gitToken.token' } as const;
+      const call = { ...LEASE, reason: 'claim_unreadable', field: 'relay.token' } as const;
       expect(await run(api.giveUp(SESSION, call))).toBe('unknown');
       expect(lines()).toEqual([]);
       // Every other call keeps its rule: the cell is away.
@@ -470,13 +468,13 @@ describe('what the cell answers', () => {
   });
 
   it("names the field a claim's reader refused, and never its value", async () => {
-    const token = `${CLAIM.gitToken.token}${'x'.repeat(GIT_TOKEN_MAX)}`;
-    const json = { ...CLAIM, gitToken: { ...CLAIM.gitToken, token } };
+    const token = `${CLAIM.relay.token}extra`;
+    const json = { ...CLAIM, relay: { ...CLAIM.relay, token } };
     const { api, lines } = setUp(await startCell(() => ({ status: 200, json })));
     const failure = await unreachable(api.claim(SESSION, LEASE));
-    expect(failure).toMatchObject({ unreadable: true, field: 'gitToken.token', refused: false });
-    expect(lines().join('\n')).toContain('`gitToken.token`');
-    expect(lines().join('\n')).not.toContain(CLAIM.gitToken.token.slice(0, 24));
+    expect(failure).toMatchObject({ unreadable: true, field: 'relay.token', refused: false });
+    expect(lines().join('\n')).toContain('`relay.token`');
+    expect(lines().join('\n')).not.toContain(CLAIM.relay.token.slice(0, 24));
     // A reason that names no field gives none.
     const bare = setUp(await startCell(() => ({ status: 200, json: [] })));
     expect(await unreachable(bare.api.claim(SESSION, LEASE))).toMatchObject({ unreadable: true });
@@ -576,11 +574,10 @@ describe('the token', () => {
       await Effect.runPromiseExit(api.batch(SESSION, batch));
       await Effect.runPromiseExit(api.seal(SESSION, seal));
       await Effect.runPromiseExit(api.release(SESSION, LEASE));
-      // The whole of every line, fields and all: neither the body's key and token, which the
+      // The whole of every line, fields and all: neither the body's relay token, which the
       // client never logs, nor the pool's token, which the log also scrubs.
       expect(logged.text()).not.toContain(TOKEN);
-      expect(logged.text()).not.toContain(CLAIM.modelKey);
-      expect(logged.text()).not.toContain(CLAIM.gitToken.token);
+      expect(logged.text()).not.toContain(CLAIM.relay.token);
     }
     const nobody = setUp({
       url: 'http://127.0.0.1:1',

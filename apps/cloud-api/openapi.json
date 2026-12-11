@@ -4867,7 +4867,7 @@
               },
               "repository": {
                 "type": "string",
-                "description": "As `owner/name`; left out for a session with none, which gets no git token."
+                "description": "As `owner/name`; left out for a session with none."
               },
               "harness": {
                 "type": "string",
@@ -4897,20 +4897,8 @@
             "additionalProperties": false,
             "description": "The session's start, the protocol's `session.start`."
           },
-          "modelKey": {
-            "type": "string",
-            "description": "The workspace's model key for the session's harness. A secret: handed to the harness's CLI in the sandbox alone, never logged."
-          },
-          "gitToken": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RunnerGitToken"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Exactly when `start` names a repository."
+          "relay": {
+            "$ref": "#/components/schemas/RunnerSessionRelay"
           },
           "takeover": {
             "anyOf": [
@@ -4976,33 +4964,32 @@
           "lease",
           "leaseExpiresAt",
           "start",
-          "modelKey",
-          "gitToken",
+          "relay",
           "takeover"
         ],
         "additionalProperties": false,
         "description": "All a runner needs to run a session it claimed, the protocol's `SessionClaim`."
       },
-      "RunnerGitToken": {
+      "RunnerSessionRelay": {
         "type": "object",
         "properties": {
+          "url": {
+            "type": "string",
+            "description": "The relay's origin (`RELAY_URL`) that the sandbox connects to for model and git/GitHub requests."
+          },
           "token": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 4096,
-            "description": "A secret: kept in the sandbox alone, never logged. Opaque visible ASCII, the protocol's `isGitToken`: GitHub's stateless installation tokens are about 520 characters."
-          },
-          "expiresAt": {
-            "type": "integer",
-            "description": "In whole seconds since the epoch."
+            "minLength": 64,
+            "maxLength": 64,
+            "description": "The session's relay token (64 base64url characters, the protocol's `isRelayToken`). A secret: kept in the sandbox alone, never logged."
           }
         },
         "required": [
-          "token",
-          "expiresAt"
+          "url",
+          "token"
         ],
         "additionalProperties": false,
-        "description": "A short-lived GitHub token for the session's one repository, with when it runs out."
+        "description": "What a sandbox needs to reach the relay for model and git calls instead of raw credentials, the protocol's `SessionRelay`."
       },
       "RunnerLeaseCall": {
         "type": "object",
@@ -5033,16 +5020,6 @@
           "stop": {
             "type": "boolean",
             "description": "Whether to stop the session: a person stopped it, or it ended."
-          },
-          "gitToken": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/RunnerGitToken"
-              },
-              {
-                "description": "A fresh token, when the last one runs low; left out when none is due."
-              }
-            ]
           }
         },
         "required": [
@@ -5232,7 +5209,7 @@
           },
           "field": {
             "type": "string",
-            "description": "The field the runner's reader refused (`gitToken.token`), when its reason named one: a field's path, never its value."
+            "description": "The field the runner's reader refused (`relay.token`), when its reason named one: a field's path, never its value."
           }
         },
         "required": [
@@ -20984,7 +20961,7 @@
     "/api/runner/sessions/{sessionId}/claim": {
       "post": {
         "summary": "A runner claims the session it was offered",
-        "description": "At the number it was offered. The answer holds the session's start, the workspace's model key and, for a session with a repository, a git token for it. The same runner's claim made again (its answer lost on the wire) is answered the same lease, with the same token while it has a quarter of an hour left (the app keeps it on the lease, sealed): no token is minted for an answer that was lost. A start whose credentials are missing or refused ends at its claim (`session_ended`): no model key ends it `no_model_key`, a repository the workspace's installations no longer cover `repository_not_offered`; GitHub not answering is `unavailable` until half a lease term (45 seconds by default) passed since the claim, then it ends `github_unavailable`.",
+        "description": "At the number it was offered. The answer holds the session's start and its relay coordinates (`relay: { url, token }`); raw model keys and git tokens never leave the API or relay. The same runner's claim made again (its answer lost on the wire) or a takeover is answered the same session relay token (kept sealed on the lease). A start whose workspace model key or repository grant is missing or refused ends at its claim (`session_ended`): no model key ends it `no_model_key`, a repository the workspace's installations no longer cover `repository_not_offered`; GitHub not answering is `unavailable` until half a lease term (45 seconds by default) passed since the claim, then it ends `github_unavailable`.",
         "parameters": [
           {
             "schema": {
@@ -21266,7 +21243,7 @@
     "/api/runner/sessions/{sessionId}/renew": {
       "post": {
         "summary": "A runner renews the lease it holds",
-        "description": "For a lease term (90 seconds by default) from now. `stop` says to stop the session. A fresh git token comes once the last one runs low; a token GitHub refuses because the repository is no longer the workspace's ends the session `repository_not_offered`, with `stop`.",
+        "description": "For a lease term (90 seconds by default) from now. `stop` says to stop the session.",
         "parameters": [
           {
             "schema": {

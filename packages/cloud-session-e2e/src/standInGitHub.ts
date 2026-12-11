@@ -1,31 +1,30 @@
 // @effect-diagnostics nodeBuiltinImport:off - It is a server on this machine's loopback.
 // @effect-diagnostics globalDate:off - Its tokens expire from the wall clock, as GitHub's.
 /**
- * A stand-in for GitHub's REST API, for the end-to-end test: a `node:http` server on loopback,
- * which the cloud app calls at `GITHUB_API_URL` (taken only with `LOCAL_SANDBOXES=true`), answering
- * the calls a cloud session's repository and git token make, as GitHub answers them
- * (`@consola/cloud-api`'s `company/adapters/github/gitHubApp.ts`):
+ * Stand-ins on loopback for the upstream services `cloud-api` and `apps/relay` call in the
+ * end-to-end test:
  *
- * - `POST /app/installations/:id/access_tokens`, with the app's own token: a made-up `ghs_` token,
- *   for an hour, as GitHub's, or for the lifetime a test names (`tokenLifetimeMs`: under the
- *   cloud app's fifteen minutes, every renewal of a session's lease brings a fresh one). Asked for
- *   repositories (a session's token), its answer carries exactly the
- *   repositories and permissions asked, and GitHub's `metadata: read`, so the app's
- *   `grantedAsAsked` takes it; a repository the installation does not cover, or a permission it
- *   was not granted at the level asked or a higher one (`read` < `write` < `admin`, as GitHub and
- *   the app's `grants` rank them), is 422, as GitHub refuses one. Asked for none (the app's own
- *   token to list the installation's repositories), it carries what was asked.
- * - `GET /app/installations/:id`, with the app's own token: what the installation granted
- *   (`contents`, `pull_requests` and `workflows` at `write`, and `metadata: read`).
- * - `GET /installation/repositories`, with a token it minted: the installation's one repository,
- *   `sprocket/catalog-portal`.
+ * - GitHub REST API (`GITHUB_API_URL` and `RELAY_GITHUB_API_URL`):
+ *   - `POST /app/installations/:id/access_tokens`, with the app's own RS256 JWT: mints a made-up
+ *     `ghs_` token scoped to the asked repositories and permissions (for GitHub's hour, or the
+ *     `tokenLifetimeMs` a test names).
+ *   - `GET /app/installations/:id`, with the app's own token: what the installation granted
+ *     (`contents`, `pull_requests` and `workflows` at `write`, and `metadata: read`).
+ *   - `GET /installation/repositories`, with a token it minted: `sprocket/catalog-portal`.
+ *   - `GET /repos/sprocket/catalog-portal/pulls`, with a session token it minted (`Bearer`):
+ *     records the call and returns a made-up pull request list, so the test verifies GitHub REST
+ *     API requests proxied through `apps/relay`.
+ * - Git Smart HTTP (`RELAY_GITHUB_GIT_URL`), on its own loopback port:
+ *   - `GET /sprocket/catalog-portal.git/info/refs?service=git-upload-pack`, with Basic auth
+ *     `x-access-token:<minted session token>`: records the call and returns a Git Smart HTTP
+ *     ref advertisement, verifying Git Smart HTTP requests proxied through `apps/relay`.
+ * - Anthropic Messages API (`startStandInAnthropic`, `RELAY_ANTHROPIC_URL`), on its own loopback
+ *   port:
+ *   - `POST /v1/messages`, with `x-api-key: <expectedApiKey>` and no `authorization` header:
+ *     records the call and returns a stub message response, verifying model requests proxied
+ *     through `apps/relay` inject the workspace's model key and leak no relay token upstream.
  *
- * The app's own token is checked as GitHub checks it: an RS256 JWT, issued by the app's client ID,
- * issued (`iat`) no later than now, not expired (`exp`) and expiring at most ten minutes from now
- * (each bound of the future with a minute's allowance for clock drift), and signed with the
- * private key the stand-in made and wrote for the app (`GITHUB_APP_PRIVATE_KEY_PATH`). A call
- * without the right token is 401; any other call, or an installation it does not know, is 404.
- * Every refusal is kept (`refused`), and so is every token it minted (`mints`), for the test's
+ * Every refusal is kept (`refused`), and so is every token minted (`mints`), for the test's
  * secret check. Every id and token is made up.
  */
 import { generateKeyPairSync, randomBytes, verify } from 'node:crypto';
@@ -92,12 +91,53 @@ export type StandInMint = {
   readonly permissions: Readonly<Record<string, string>>;
 };
 
+/** A GitHub REST API call proxied through the relay and accepted by the stand-in. */
+export type StandInRestCall = {
+  readonly method: string;
+  readonly pathname: string;
+  readonly token: string;
+  readonly headers: Readonly<Record<string, string | string[] | undefined>>;
+};
+
+/** A Git Smart HTTP call proxied through the relay and accepted by the stand-in. */
+export type StandInGitCall = {
+  readonly method: string;
+  readonly pathname: string;
+  readonly search: string;
+  readonly token: string;
+  readonly headers: Readonly<Record<string, string | string[] | undefined>>;
+};
+
 export type StandInGitHub = {
-  /** Its origin, for `GITHUB_API_URL`. */
+  /** Its REST API origin, for `GITHUB_API_URL` and `RELAY_GITHUB_API_URL`. */
   readonly url: string;
+  /** Its Git Smart HTTP origin, for `RELAY_GITHUB_GIT_URL`. */
+  readonly gitUrl: string;
   readonly app: StandInGitHubApp;
   /** Every token it minted, in order. */
   readonly mints: readonly StandInMint[];
+  /** Every proxied GitHub REST API call accepted, in order. */
+  readonly restCalls: readonly StandInRestCall[];
+  /** Every proxied Git Smart HTTP call accepted, in order. */
+  readonly gitCalls: readonly StandInGitCall[];
+  /** Every call either server refused, as `<method> <path> <status>`. */
+  readonly refused: readonly string[];
+  readonly close: () => Promise<void>;
+};
+
+/** A proxied Anthropic API call accepted by the stand-in. */
+export type StandInAnthropicCall = {
+  readonly method: string;
+  readonly pathname: string;
+  readonly headers: Readonly<Record<string, string | string[] | undefined>>;
+  readonly body: string;
+};
+
+export type StandInAnthropic = {
+  /** Its origin, for `RELAY_ANTHROPIC_URL`. */
+  readonly url: string;
+  /** Every accepted request, in order. */
+  readonly calls: readonly StandInAnthropicCall[];
   /** Every call it refused, as `<method> <path> <status>`. */
   readonly refused: readonly string[];
   readonly close: () => Promise<void>;
@@ -126,6 +166,14 @@ const madeUpToken = () => `ghs_${randomBytes(18).toString('hex')}`;
 const bearerOf = (request: IncomingMessage): string | null => {
   const header = request.headers.authorization ?? '';
   return header.startsWith('Bearer ') ? header.slice('Bearer '.length) : null;
+};
+
+/** The token from `Authorization: Basic base64(x-access-token:<token>)`, or null. */
+const gitBasicTokenOf = (request: IncomingMessage): string | null => {
+  const header = request.headers.authorization ?? '';
+  if (!header.startsWith('Basic ')) return null;
+  const decoded = Buffer.from(header.slice('Basic '.length), 'base64').toString('utf8');
+  return decoded.startsWith('x-access-token:') ? decoded.slice('x-access-token:'.length) : null;
 };
 
 /** A JWT part's JSON object, or null when it is none. */
@@ -230,7 +278,12 @@ export const startStandInGitHub = async (
     privateKeyPem,
   };
   const mints: StandInMint[] = [];
+  const restCalls: StandInRestCall[] = [];
+  const gitCalls: StandInGitCall[] = [];
   const refused: string[] = [];
+
+  const isSessionMint = (token: string | null): token is string =>
+    token !== null && mints.some((mint) => mint.repositoryIds !== null && mint.token === token);
 
   const answer = (
     request: IncomingMessage,
@@ -315,6 +368,14 @@ export const startStandInGitHub = async (
       });
     }
 
+    if (method === 'GET' && pathname === `/repos/${STAND_IN_REPOSITORY.fullName}/pulls`) {
+      if (!isSessionMint(bearer)) return badCredentials();
+      restCalls.push({ method, pathname, token: bearer, headers: { ...request.headers } });
+      return answer(request, response, 200, [
+        { number: 12, title: 'Sprocket catalog refresh', state: 'open' },
+      ]);
+    }
+
     return notFound();
   };
 
@@ -328,10 +389,110 @@ export const startStandInGitHub = async (
   if (address === null || typeof address === 'string') {
     throw new Error('The stand-in GitHub listens on no port.');
   }
+
+  const gitServer = createServer((request, response) => {
+    request.resume();
+    const { pathname, search } = new URL(request.url ?? '/', 'http://github.invalid');
+    const method = request.method ?? 'GET';
+    if (
+      method === 'GET' &&
+      pathname === `/${STAND_IN_REPOSITORY.fullName}.git/info/refs` &&
+      search === '?service=git-upload-pack'
+    ) {
+      const token = gitBasicTokenOf(request);
+      if (!isSessionMint(token)) {
+        refused.push(`git ${method} ${request.url ?? '?'} 401`);
+        response.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' });
+        response.end('Unauthorized');
+        return;
+      }
+      gitCalls.push({ method, pathname, search, token, headers: { ...request.headers } });
+      response.writeHead(200, { 'content-type': 'application/x-git-upload-pack-advertisement' });
+      response.end('001e# service=git-upload-pack\n0000');
+      return;
+    }
+    refused.push(`git ${method} ${request.url ?? '?'} 404`);
+    response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+    response.end('Not Found');
+  });
+  await new Promise<void>((done) => gitServer.listen(0, '127.0.0.1', done));
+  const gitAddress = gitServer.address();
+  if (gitAddress === null || typeof gitAddress === 'string') {
+    throw new Error('The stand-in Git server listens on no port.');
+  }
+
+  const closeServer = (target: ReturnType<typeof createServer>) =>
+    new Promise<void>((done) => {
+      target.closeAllConnections();
+      target.close(() => done());
+    });
+
   return {
     url: `http://127.0.0.1:${address.port}`,
+    gitUrl: `http://127.0.0.1:${gitAddress.port}`,
     app,
     mints,
+    restCalls,
+    gitCalls,
+    refused,
+    close: async () => {
+      await Promise.all([closeServer(server), closeServer(gitServer)]);
+    },
+  };
+};
+
+/**
+ * Starts a loopback stand-in for Anthropic's Messages API (`RELAY_ANTHROPIC_URL`): accepts only
+ * `POST /v1/messages` carrying `x-api-key: <expectedApiKey>` and no `authorization` header, so the
+ * test verifies `apps/relay` injects the workspace's model key and strips the client relay token.
+ */
+export const startStandInAnthropic = async (expectedApiKey: string): Promise<StandInAnthropic> => {
+  const calls: StandInAnthropicCall[] = [];
+  const refused: string[] = [];
+
+  const server = createServer((request, response) => {
+    const chunks: Buffer[] = [];
+    request.on('data', (chunk: Buffer) => chunks.push(chunk));
+    request.on('end', () => {
+      const { pathname } = new URL(request.url ?? '/', 'http://anthropic.invalid');
+      const method = request.method ?? 'GET';
+      const body = Buffer.concat(chunks).toString('utf8');
+      const respond = (status: number, json: unknown) => {
+        if (status >= 400) refused.push(`${method} ${request.url ?? '?'} ${status}`);
+        response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
+        response.end(JSON.stringify(json));
+      };
+      if (method !== 'POST' || pathname !== '/v1/messages') {
+        return respond(404, { error: { type: 'not_found_error', message: 'Not Found' } });
+      }
+      if (request.headers.authorization !== undefined) {
+        return respond(400, {
+          error: { type: 'invalid_request_error', message: 'Unexpected Authorization header' },
+        });
+      }
+      if (request.headers['x-api-key'] !== expectedApiKey) {
+        return respond(401, {
+          error: { type: 'authentication_error', message: 'Invalid x-api-key' },
+        });
+      }
+      calls.push({ method, pathname, headers: { ...request.headers }, body });
+      return respond(200, {
+        id: 'msg_sprocket_e2e_1',
+        type: 'message',
+        role: 'assistant',
+        content: [{ type: 'text', text: 'proxied via relay' }],
+      });
+    });
+  });
+
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const address = server.address();
+  if (address === null || typeof address === 'string') {
+    throw new Error('The stand-in Anthropic API listens on no port.');
+  }
+  return {
+    url: `http://127.0.0.1:${address.port}`,
+    calls,
     refused,
     close: () =>
       new Promise<void>((done) => {

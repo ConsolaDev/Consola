@@ -36,12 +36,17 @@ const TEST_ENVIRONMENT = {
 /** The shared pool's runner tokens in the pool's configuration: stand-ins, never real ones. */
 export const POOL_RUNNER_SECRET = 'sprocket-pool-runner-secret-0123456789abcdef';
 export const POOL_RUNNER_SECRET_PREVIOUS = 'sprocket-pool-runner-secret-previous-0123456789';
+/** The shared pool's relay settings: stand-ins, distinct from runner and gateway secrets. */
+export const POOL_RELAY_SECRET = 'sprocket-pool-relay-secret-0123456789abcdef';
+export const POOL_RELAY_URL = 'http://127.0.0.1:3300';
+export const POOL_RELAY_INTERNAL_URL = 'http://127.0.0.1:3301';
 
 /**
  * The shared pool's configuration, as a deployment with runners has it: the runner's three
  * settings (a pass key made for this run alone), the previous token while it is rotated out, the
- * pool's three settings at their defaults, and `CONNECTION_SECRETS_KEY`, which the pool needs to
- * open a workspace's model key.
+ * relay's three settings (every claim mints a session relay token), the pool's three settings at
+ * their defaults, and `CONNECTION_SECRETS_KEY`, which the pool needs to open a workspace's model
+ * key.
  */
 function poolEnvironment() {
   const passKey = generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' });
@@ -51,6 +56,10 @@ function poolEnvironment() {
     PASS_PRIVATE_KEY: JSON.stringify(passKey),
     SESSION_SECRETS_KEY: randomBytes(32).toString('base64'),
     CONNECTION_SECRETS_KEY: randomBytes(32).toString('base64'),
+    RELAY_SECRET: POOL_RELAY_SECRET,
+    RELAY_URL: POOL_RELAY_URL,
+    RELAY_INTERNAL_URL: POOL_RELAY_INTERNAL_URL,
+    RELAY_ALLOW_LOOPBACK: 'true',
     SHARED_POOL_MAX_SESSIONS: '5',
     SHARED_POOL_START_WAIT_MINUTES: '15',
     RUNNER_LEASE_SECONDS: '90',

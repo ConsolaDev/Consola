@@ -87,32 +87,35 @@ canary passes on the new version.
 ## The start script
 
 `consola-session-start` reads the variables the runner gives a sandbox
-(`sandboxEnvFor`) and:
+(`sandboxEnvFor`), validates `CONSOLA_SESSION_ID`, `CONSOLA_HARNESS`,
+`CONSOLA_PASS_PUBLIC_KEY`, `CONSOLA_RELAY_URL` (stripped of trailing `/`, must
+start with `https://` or `http://` with no whitespace, quotes, brackets,
+comments, backslashes or control characters) and `CONSOLA_RELAY_TOKEN` (same
+character check), and for Claude also requires `ANTHROPIC_BASE_URL` and
+`ANTHROPIC_AUTH_TOKEN` (never reading `ANTHROPIC_API_KEY`). No raw model API key
+or GitHub token ever enters the sandbox; all model, `git` and `gh` traffic goes
+through Consola's relay authenticated with `CONSOLA_RELAY_TOKEN`:
 
-1. clones `https://github.com/$CONSOLA_REPOSITORY.git` into `/workspace/repo`.
-   git asks a credential helper for github.com, which answers with the first
-   line, trimmed, of the file `$CONSOLA_GIT_TOKEN_FILE` names when that is
-   readable and not empty, read afresh at every call, else with `$GIT_TOKEN`
-   as the environment holds it, else with nothing. The token is never in the
-   URL (where it would reach the process list, `.git/config` and git's error
-   text) or on a command line; it reaches git on the helper's stdout alone.
-   Every runner of the shared pool gives the file for a session on a
-   repository, never `GIT_TOKEN` (which only an earlier runner gave): it
-   writes the session's token to one file, `/workspace/.consola/git-token`,
-   before the script runs, and replaces it (through a temporary file and `mv`)
-   before its hour runs out, since a running process cannot see its
-   environment change. The agent can read that file, as it can read the
-   environment. The repository keeps that helper (no other is asked), and
-   `user.name` `Consola session`, `user.email` `session@consola.invalid`.
+1. With `CONSOLA_REPOSITORY` set, writes `$HOME/.gitconfig` atomically under
+   umask `077` (`chmod 0600`) with `[url "<relay_url>/git/"]` `insteadOf` rules
+   for `https://github.com/`, `http://github.com/` and `git@github.com:`, plus
+   `[http "<relay_url>/git/"]` `extraHeader = Authorization: Bearer
+   <CONSOLA_RELAY_TOKEN>`, then clones
+   `https://github.com/$CONSOLA_REPOSITORY.git` into `/workspace/repo` with
+   `GIT_TERMINAL_PROMPT=0`. Git rewrites the remote through the relay and sends
+   the bearer header automatically; `$repo/.git/config` holds no token and no
+   credential helper, only `user.name` `Consola session` and `user.email`
+   `session@consola.invalid`.
 2. On a failed clone, prints one line on stdout, `{"type":"exit","reason":"clone-failed","message":"…"}`,
-   git's words with the token (the file's and `$GIT_TOKEN`, each as it is and URL-encoded) taken out, and exits
-   1. The runner says the session `failed` with that message.
+   git's words with `$CONSOLA_RELAY_TOKEN` (as it is and URL-encoded) taken out,
+   and exits 1. The runner says the session `failed` with that message.
    For an agent run on a commit (`CONSOLA_CHECKOUT_REF`, `CONSOLA_CHECKOUT_SHA`),
-   it then fetches that ref through the same helper and checks the commit out
-   detached; anything but `HEAD` at that commit prints the same one line.
+   it then fetches that ref through the relay via `~/.gitconfig` and checks the
+   commit out detached; anything but `HEAD` at that commit prints the same one
+   line.
 
    A session with no repository (an agent run of a factory that names none)
-   has no `CONSOLA_REPOSITORY`, and no git token either: the script clones
+   has no `CONSOLA_REPOSITORY`: the script writes no `~/.gitconfig`, clones
    nothing, configures no repository and makes `/workspace/repo` empty, where
    the host works. A commit to check out needs a repository: with
    `CONSOLA_CHECKOUT_REF` and no repository, it says so on stderr and exits 1.
@@ -120,11 +123,12 @@ canary passes on the new version.
    it already, at `0755`, for `agent-run.json`): the host refuses a socket
    folder others may open (`--follow-socket`, step 6). Then writes
    `$CONSOLA_PASS_PUBLIC_KEY` to `/workspace/.consola/pass-public-key.pem`.
-4. For a Codex session, signs Codex in: `codex login --with-api-key`, the key
-   from `$OPENAI_API_KEY` on stdin. Codex reads no API key from its
-   environment (its documentation: "Pipe the key to `codex login` through
-   stdin"); Claude Code reads `ANTHROPIC_API_KEY` from its own. A failed sign-in
-   says so on stderr and exits 1.
+4. For a Codex session, writes `$HOME/.codex/config.toml` (`0600` in a `0700`
+   `$HOME/.codex` folder) pointing `model_provider = "consola_relay"` at
+   `<relay_url>/model/codex/v1` (with `model_catalog_url`, `wire_api =
+   "responses"`, `env_key = "CONSOLA_RELAY_TOKEN"`, `requires_openai_auth =
+   false`, `supports_websockets = false`). It never runs `codex login` and never
+   reads `OPENAI_API_KEY`.
 5. Writes its pid to `/workspace/.consola/host.pid` (`exec` keeps it, so it is
    the host's), for the finish script.
 6. Becomes the host: `exec node /opt/consola/consola-host.mjs session
@@ -135,20 +139,15 @@ canary passes on the new version.
    "$CONSOLA_AGENT_RUN"` (the run the runner wrote at
    `/workspace/.consola/agent-run.json`, its factory files under
    `/workspace/factory`). Its first stdout line is `ready`
-   (stderr carries the folder warning first). An agent run's sandbox with a
-   repository also has `CONSOLA_GH_TOKEN_FILE`, the same file, which `gh`
-   reads through the wrapper (below).
+   (stderr carries the folder warning first).
 
 Stdout is the runner's: the script prints nothing else there. Its tests are
 `src/session/bundle.test.ts`.
 
-The token files (`CONSOLA_GIT_TOKEN_FILE`, `CONSOLA_GH_TOKEN_FILE`) need a
-template built from this folder: one built before reads neither (its helper
-answers from `$GIT_TOKEN` alone, and its `gh` is GitHub's own, which reads
-`GH_TOKEN` alone), so a session there clones no private repository, pushes
-nothing and has `gh` signed out. Every runner gives the token files now, so the
-person rebuilds the template ("Building it", below) before a runner of the pool
-starts a session on it, and again before one takes sessions over (PR H).
+Relay-backed sessions need a template built from this folder: an earlier
+template looked for raw API keys and git token files the runner no longer
+supplies, so rebuild the template ("Building it", below) before starting
+sessions with a relay-token runner.
 
 ## The finish script
 
@@ -177,26 +176,26 @@ lines, and 1 when nothing listens or the host closes the socket before sending
 anything (a request it refused, or a session ending). A template built before
 it has no such script (the runner's command
 exits 127) and cannot be taken over: its sessions are sealed instead, as
-before. The build recorded below (2026-12-07) has this script and reads the
-token files a runner of the pool gives, so its sessions can be taken over on
-E2B. A template built before it needs rebuilding
-(`pnpm --filter @consola/host template:build`, below).
+before. Rebuild the template (`pnpm --filter @consola/host template:build`,
+below) when updating scripts or the host bundle.
 
 ## The `gh` wrapper
 
-GitHub's CLI reads `GH_TOKEN` from its environment, which a running process
-cannot see change. The template installs `gh` under `/usr/local/lib/gh/` and a
-wrapper at `/usr/local/bin/gh`: when `GH_TOKEN` is unset or empty and
-`$CONSOLA_GH_TOKEN_FILE` names a readable file, it exports `GH_TOKEN` from that
-file's first line, trimmed, for that call alone, then `exec`s
-`/usr/local/lib/gh/gh` with the same arguments; otherwise it runs it unchanged.
-The token is never an argument. Only an agent run's sandbox gets
-`CONSOLA_GH_TOKEN_FILE`.
+The template installs `gh` under `/usr/local/lib/gh/` and a POSIX `sh` wrapper
+at `/usr/local/bin/gh` so GitHub CLI traffic routes through Consola's relay
+using the session's relay token rather than a raw GitHub token:
 
-A runner gives `CONSOLA_GH_TOKEN_FILE` instead of `GH_TOKEN`, never both: the
-wrapper takes a `GH_TOKEN` that is set over the file, and that token goes stale
-after its hour. Giving `GIT_TOKEN` beside `CONSOLA_GIT_TOKEN_FILE` does no
-harm: the credential helper reads the file first.
+- Whenever `CONSOLA_RELAY_URL` is non-empty, the wrapper unsets `GH_TOKEN` and
+  `GITHUB_TOKEN` so `gh` never sends a token directly to `api.github.com`.
+- When `CONSOLA_RELAY_URL`, `CONSOLA_RELAY_TOKEN` and `CONSOLA_REPOSITORY` are
+  all non-empty, it derives the bare relay host (`host` or `host:port`),
+  exports `GH_HOST`, `GH_ENTERPRISE_TOKEN="$CONSOLA_RELAY_TOKEN"` and
+  `GH_REPO="${GH_REPO:-$CONSOLA_REPOSITORY}"`, rewrites `github.com` URLs and
+  `-R` / `--repo` targets to `GH_HOST` while preserving exact argument
+  boundaries, unsets its temporary shell variables, and `exec`s
+  `/usr/local/lib/gh/gh "$@"`.
+- When `CONSOLA_RELAY_URL` is unset, it `exec`s `/usr/local/lib/gh/gh "$@"`
+  unchanged.
 
 ## Building it
 

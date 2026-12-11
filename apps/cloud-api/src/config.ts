@@ -444,8 +444,9 @@ function runnerSettingProblems(values: Record<RunnerSetting, string | undefined>
 
 /**
  * The problems of the shared pool's settings: a leftover `RUNNER_WORKSPACE_ID`, which nothing
- * reads, a previous secret with no current one, and, with a runner, no `CONNECTION_SECRETS_KEY`,
- * which opens each claim's sealed model key. Never quotes a value.
+ * reads, a previous secret with no current one, and, with a runner, no `CONNECTION_SECRETS_KEY`
+ * (which opens each claim's workspace model key) or no `RELAY_SETTINGS` (every claim mints a
+ * session relay token and hands the sandbox the relay address). Never quotes a value.
  */
 function poolProblems(input: Record<string, string | undefined>): string[] {
   const problems: string[] = [];
@@ -464,6 +465,16 @@ function poolProblems(input: Record<string, string | undefined>): string[] {
     problems.push(
       "CONNECTION_SECRETS_KEY: is required beside the runner's settings: each claim of the shared pool opens its workspace's sealed model key",
     );
+  }
+  // When some relay settings are set and others are missing, `relaySettingProblems` names each
+  // missing one; when none of them is set beside a runner, require all three here.
+  const relayAnySet = RELAY_SETTINGS.some((name) => input[name] !== undefined);
+  if (runnerSet && !relayAnySet) {
+    for (const name of RELAY_SETTINGS) {
+      problems.push(
+        `${name}: is required beside the runner's settings: each claim of the shared pool mints a session relay token and hands the sandbox the relay address`,
+      );
+    }
   }
   return problems;
 }

@@ -14,6 +14,7 @@
     "@consola/conversation": "workspace:*",
     "@consola/conversation-client": "workspace:*",
     "@consola/host": "workspace:*",
+    "@consola/relay": "workspace:*",
     "@consola/runner": "workspace:*",
     "@consola/runner-protocol": "workspace:*",
     "@consola/sandbox": "workspace:*",

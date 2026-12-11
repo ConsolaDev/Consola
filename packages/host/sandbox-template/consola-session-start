@@ -1,36 +1,35 @@
 #!/bin/sh
 # consola-session-start: what a consola-session sandbox runs for one session
-# (apps/runner/AGENTS.md, "A session's sandbox"). It clones the session's
-# repository into /workspace/repo, signs Codex in when the session runs on it,
+# (apps/runner/AGENTS.md, "A session's sandbox"). It configures git and the
+# session's harness to reach models, git and GitHub through Consola's relay
+# (CONSOLA_RELAY_URL authenticated with CONSOLA_RELAY_TOKEN), clones the
+# session's repository into /workspace/repo when CONSOLA_REPOSITORY is set,
 # then becomes the session's host, `consola-host session`, from its bundle.
-# A session with no repository (CONSOLA_REPOSITORY unset or empty) clones
-# nothing: /workspace/repo is made empty, and the host works there.
+# A session with no repository (CONSOLA_REPOSITORY unset or empty) writes no
+# ~/.gitconfig and clones nothing: /workspace/repo is made empty, and the host
+# works there.
 #
 # Its variables are the ones the runner gives a sandbox (@consola/runner's
 # sandboxEnvFor):
 # CONSOLA_SESSION_ID, CONSOLA_HARNESS, CONSOLA_REPOSITORY (absent for a session
 # with no repository), CONSOLA_PASS_PUBLIC_KEY, CONSOLA_SESSION_IDLE_MINUTES,
-# the harness's API key (the workspace's model key) and, with a repository,
-# CONSOLA_GIT_TOKEN_FILE: the file /workspace/.consola/git-token, where the
-# runner writes the session's git token before this script runs and which it
-# replaces before the token runs out (never without a repository). GIT_TOKEN,
-# which an earlier runner gave instead, is still read when the file gives
-# nothing. An agent run's sandbox also has CONSOLA_AGENT_RUN (the run's file,
-# which the runner wrote, handed to the host as --agent-run), with a repository
-# CONSOLA_GH_TOKEN_FILE, the same file, for `gh` (the gh wrapper), and, for a
-# run on a commit, CONSOLA_CHECKOUT_REF and CONSOLA_CHECKOUT_SHA: that ref is
-# fetched after the clone and the commit checked out, detached. A commit needs
-# a repository: with none, the script stops.
+# CONSOLA_RELAY_URL, CONSOLA_RELAY_TOKEN, and for Claude ANTHROPIC_BASE_URL and
+# ANTHROPIC_AUTH_TOKEN. No raw model API key or GitHub token ever enters the
+# sandbox. An agent run's sandbox also has CONSOLA_AGENT_RUN (the run's file,
+# which the runner wrote, handed to the host as --agent-run) and, for a run on
+# a commit, CONSOLA_CHECKOUT_REF and CONSOLA_CHECKOUT_SHA: that ref is fetched
+# after the clone and the commit checked out, detached. A commit needs a
+# repository: with none, the script stops.
 # CONSOLA_WORKSPACE moves /workspace, for this script's tests
 # (src/session/bundle.test.ts); the runner never sets it. As it becomes the
 # host it writes its pid to .consola/host.pid, for consola-session-finish.
 #
 # Stdout belongs to the runner, which reads it as JSON lines: the script prints
 # one line only, `clone-failed`, when the clone or the checkout fails, and then
-# exits 1. What else it has to say goes to stderr. The git token never reaches
-# a command line, a URL, the repository's config or a message. The host is
-# started with --follow-socket, so a runner that takes the session over runs
-# consola-session-follow.
+# exits 1. What else it has to say goes to stderr. The relay token never
+# reaches a command line, the repository's `.git/config` or a failure message.
+# The host is started with --follow-socket, so a runner that takes the session
+# over runs consola-session-follow.
 set -eu
 
 fail() {
@@ -39,20 +38,14 @@ fail() {
 }
 
 # Prints the one `clone-failed` line, "$1: " then git's words ($2) on one line,
-# with the token (the file's and $GIT_TOKEN, each as it is and URL-encoded)
-# taken out, and exits 1.
+# with $CONSOLA_RELAY_TOKEN (as it is and URL-encoded) taken out, and exits 1.
 say_failed() {
   CONSOLA_FAILED="$1" CONSOLA_CLONE_OUTPUT="$2" node -e '
-    const tokens = [process.env.GIT_TOKEN || ""];
-    try {
-      const file = process.env.CONSOLA_GIT_TOKEN_FILE || "";
-      if (file !== "") tokens.push(require("node:fs").readFileSync(file, "utf8").split("\n")[0].trim());
-    } catch {}
+    const token = process.env.CONSOLA_RELAY_TOKEN || "";
     const said = (process.env.CONSOLA_CLONE_OUTPUT || "")
       .split("\n").map((line) => line.trim()).filter((line) => line !== "").join(" ");
     let message = `${process.env.CONSOLA_FAILED}: ${said || "git failed."}`;
-    for (const token of tokens) {
-      if (token === "") continue;
+    if (token !== "") {
       for (const form of [token, encodeURIComponent(token)]) message = message.split(form).join("[redacted]");
     }
     process.stdout.write(`${JSON.stringify({ type: "exit", reason: "clone-failed", message })}\n`);
@@ -60,48 +53,80 @@ say_failed() {
   exit 1
 }
 
-for name in CONSOLA_SESSION_ID CONSOLA_HARNESS CONSOLA_PASS_PUBLIC_KEY; do
+for name in CONSOLA_SESSION_ID CONSOLA_HARNESS CONSOLA_PASS_PUBLIC_KEY CONSOLA_RELAY_URL CONSOLA_RELAY_TOKEN; do
   eval "value=\${$name-}"
   [ -n "$value" ] || fail "$name is not set."
 done
+
+relay_url="$CONSOLA_RELAY_URL"
+while :; do
+  case "$relay_url" in
+    */) relay_url="${relay_url%/}" ;;
+    *) break ;;
+  esac
+done
+case "$relay_url" in
+  https:///* | http:///*)
+    fail 'CONSOLA_RELAY_URL must start with https:// or http://.'
+    ;;
+  https://?* | http://?*)
+    ;;
+  *)
+    fail 'CONSOLA_RELAY_URL must start with https:// or http://.'
+    ;;
+esac
+case "$relay_url" in
+  *[[:space:]]* | *[[:cntrl:]]* | *\"* | *\'* | *\\* | *\[* | *\]* | *\#* | *\;* )
+    fail 'CONSOLA_RELAY_URL contains invalid characters.'
+    ;;
+esac
+case "$CONSOLA_RELAY_TOKEN" in
+  *[[:space:]]* | *[[:cntrl:]]* | *\"* | *\'* | *\\* | *\[* | *\]* | *\#* | *\;* )
+    fail 'CONSOLA_RELAY_TOKEN contains invalid characters.'
+    ;;
+esac
+
+if [ "$CONSOLA_HARNESS" = claude ]; then
+  [ -n "${ANTHROPIC_BASE_URL-}" ] || fail 'ANTHROPIC_BASE_URL is not set.'
+  [ -n "${ANTHROPIC_AUTH_TOKEN-}" ] || fail 'ANTHROPIC_AUTH_TOKEN is not set.'
+fi
 
 workspace="${CONSOLA_WORKSPACE:-/workspace}"
 repo="$workspace/repo"
 key_file="$workspace/.consola/pass-public-key.pem"
 
-# Asked for github.com's credentials, git runs this, and it answers with the
-# first line, trimmed, of the file $CONSOLA_GIT_TOKEN_FILE names when that is
-# readable and not empty, read afresh at every call (the runner replaces the file
-# before the token runs out, and a running process cannot see its environment
-# change); else with $GIT_TOKEN as the environment holds it; else with nothing.
-# The token reaches git on this helper's stdout alone: never a URL, a command
-# line or the repository's config.
-helper='!f() { test "$1" = get || return 0; t=; if test -n "${CONSOLA_GIT_TOKEN_FILE-}" && test -r "$CONSOLA_GIT_TOKEN_FILE"; then { IFS= read -r t; } < "$CONSOLA_GIT_TOKEN_FILE" 2>/dev/null || :; t="${t#"${t%%[![:space:]]*}"}"; t="${t%"${t##*[![:space:]]}"}"; fi; test -n "$t" || t="${GIT_TOKEN-}"; test -n "$t" || return 0; printf "%s\n" username=x-access-token "password=$t"; }; f'
-
 if [ -z "${CONSOLA_REPOSITORY-}" ]; then
-  # No repository: nothing to clone, and no commit to check out. The host works
-  # in the folder the repository would be in, made empty.
+  # No repository: nothing to clone, no ~/.gitconfig written, and no commit to
+  # check out. The host works in the folder the repository would be in, made empty.
   [ -z "${CONSOLA_CHECKOUT_REF-}" ] || fail 'CONSOLA_CHECKOUT_REF needs a repository, and CONSOLA_REPOSITORY is not set.'
   mkdir -p "$repo"
 else
+  # Configure git in $HOME/.gitconfig (0600) so every github.com remote routes
+  # through the relay with the session's relay token, never in $repo/.git/config.
+  [ -n "${HOME-}" ] || fail 'HOME is not set.'
+  mkdir -p "$HOME"
+  git_config_tmp="$HOME/.gitconfig.consola.$$"
+  (
+    umask 077
+    rm -f "$git_config_tmp"
+    printf '[url "%s/git/"]\n    insteadOf = https://github.com/\n    insteadOf = http://github.com/\n    insteadOf = git@github.com:\n[http "%s/git/"]\n    extraHeader = Authorization: Bearer %s\n' \
+      "$relay_url" "$relay_url" "$CONSOLA_RELAY_TOKEN" > "$git_config_tmp"
+  )
+  chmod 0600 "$git_config_tmp"
+  mv -f "$git_config_tmp" "$HOME/.gitconfig"
+
   # The whole URL, so a repository whose owner starts with "-" is never an option.
-  if ! output=$(GIT_TERMINAL_PROMPT=0 git -c credential.helper= \
-    -c "credential.https://github.com.helper=$helper" \
-    clone --quiet -- "https://github.com/$CONSOLA_REPOSITORY.git" "$repo" 2>&1); then
+  if ! output=$(GIT_TERMINAL_PROMPT=0 git clone --quiet -- "https://github.com/$CONSOLA_REPOSITORY.git" "$repo" 2>&1); then
     say_failed "Could not clone $CONSOLA_REPOSITORY" "$output"
   fi
 
-  # The repository keeps the helper, for the session's own fetches and pushes; an
-  # empty helper first, so no helper of the machine's is asked, or stores the token.
-  git -C "$repo" config credential.helper ''
-  git -C "$repo" config credential.https://github.com.helper "$helper"
   git -C "$repo" config user.name 'Consola session'
   git -C "$repo" config user.email session@consola.invalid
 fi
 
 # An agent run on a commit (a pull request's head, say): its ref is fetched
-# through the same helper, and the commit checked out, detached. HEAD must be
-# that commit exactly, or the session does not start.
+# through the relay via ~/.gitconfig, and the commit checked out, detached.
+# HEAD must be that commit exactly, or the session does not start.
 if [ -n "${CONSOLA_CHECKOUT_REF-}" ]; then
   ref="$CONSOLA_CHECKOUT_REF"
   sha="${CONSOLA_CHECKOUT_SHA-}"
@@ -142,11 +167,21 @@ chmod 0700 "$workspace/.consola"
 key=$(printf '%s' "$CONSOLA_PASS_PUBLIC_KEY")
 printf '%s\n' "$key" > "$key_file"
 
-# Codex reads no API key from the environment: it signs in once, from stdin.
+# Codex talks to the relay via a custom provider in ~/.codex/config.toml,
+# reading CONSOLA_RELAY_TOKEN from the environment (no raw OpenAI key).
 if [ "$CONSOLA_HARNESS" = codex ]; then
-  [ -n "${OPENAI_API_KEY-}" ] || fail 'OPENAI_API_KEY is not set, so Codex cannot sign in.'
-  printf '%s' "$OPENAI_API_KEY" | codex login --with-api-key >&2 ||
-    fail 'Codex could not sign in with OPENAI_API_KEY (codex login --with-api-key).'
+  [ -n "${HOME-}" ] || fail 'HOME is not set.'
+  mkdir -p "$HOME/.codex"
+  chmod 0700 "$HOME/.codex"
+  codex_config_tmp="$HOME/.codex/config.toml.consola.$$"
+  (
+    umask 077
+    rm -f "$codex_config_tmp"
+    printf 'model_provider = "consola_relay"\n\n[model_providers.consola_relay]\nname = "Consola Relay"\nbase_url = "%s/model/codex/v1"\nmodel_catalog_url = "%s/model/codex/v1/models"\nwire_api = "responses"\nenv_key = "CONSOLA_RELAY_TOKEN"\nrequires_openai_auth = false\nsupports_websockets = false\n' \
+      "$relay_url" "$relay_url" > "$codex_config_tmp"
+  )
+  chmod 0600 "$codex_config_tmp"
+  mv -f "$codex_config_tmp" "$HOME/.codex/config.toml"
 fi
 
 set -- \

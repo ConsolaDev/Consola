@@ -1,23 +1,82 @@
 #!/bin/sh
 # gh: a wrapper over GitHub's CLI, which the template installs at
-# /usr/local/lib/gh/gh. An agent run's token is a file the runner replaces before
-# the token runs out (CONSOLA_GH_TOKEN_FILE), because a running process cannot
-# see its environment change. When GH_TOKEN is unset or empty and that file is
-# readable, this exports GH_TOKEN from its first line, trimmed, for this call
-# alone, and runs the real gh with the same arguments; otherwise it runs it
-# unchanged. The token is never an argument. It runs the real gh by its
-# absolute path, which is never this file's.
-if [ -z "${GH_TOKEN-}" ] && [ -n "${CONSOLA_GH_TOKEN_FILE-}" ] && [ -r "$CONSOLA_GH_TOKEN_FILE" ]; then
-  token=
-  { IFS= read -r token; } < "$CONSOLA_GH_TOKEN_FILE" 2>/dev/null || :
-  token="${token#"${token%%[![:space:]]*}"}"
-  token="${token%"${token##*[![:space:]]}"}"
-  if [ -n "$token" ]; then
-    GH_TOKEN="$token"
-    export GH_TOKEN
+# /usr/local/lib/gh/gh. Inside a Consola cloud session sandbox
+# (CONSOLA_RELAY_URL set), GitHub API calls route through Consola's relay using
+# the session's relay token, never a raw GitHub token: GH_TOKEN and
+# GITHUB_TOKEN are always unset so gh never talks to api.github.com with a raw
+# token, and when CONSOLA_RELAY_TOKEN and CONSOLA_REPOSITORY are also set this
+# exports GH_HOST, GH_ENTERPRISE_TOKEN and GH_REPO (preserving a caller-set
+# GH_REPO) and rewrites github.com URLs and repo flags to GH_HOST before
+# running the real gh by its absolute path, which is never this file's.
+if [ -n "${CONSOLA_RELAY_URL-}" ]; then
+  unset GH_TOKEN GITHUB_TOKEN
+  if [ -n "${CONSOLA_RELAY_TOKEN-}" ] && [ -n "${CONSOLA_REPOSITORY-}" ]; then
+    case "$CONSOLA_RELAY_URL" in
+      https://*) _consola_relay_host="${CONSOLA_RELAY_URL#https://}" ;;
+      http://*) _consola_relay_host="${CONSOLA_RELAY_URL#http://}" ;;
+      *) _consola_relay_host= ;;
+    esac
+    _consola_relay_host="${_consola_relay_host%%/*}"
+    if [ -n "$_consola_relay_host" ]; then
+      GH_HOST="$_consola_relay_host"
+      GH_ENTERPRISE_TOKEN="$CONSOLA_RELAY_TOKEN"
+      GH_REPO="${GH_REPO:-$CONSOLA_REPOSITORY}"
+      export GH_HOST GH_ENTERPRISE_TOKEN GH_REPO
+
+      _consola_count=$#
+      _consola_expect_repo=0
+      while [ "$_consola_count" -gt 0 ]; do
+        _consola_arg=$1
+        shift
+        if [ "$_consola_expect_repo" -eq 1 ]; then
+          _consola_expect_repo=0
+          case "$_consola_arg" in
+            github.com/*)
+              _consola_arg="${GH_HOST}/${_consola_arg#github.com/}"
+              ;;
+            https://github.com/*)
+              _consola_arg="https://${GH_HOST}/${_consola_arg#https://github.com/}"
+              ;;
+            http://github.com/*)
+              _consola_arg="https://${GH_HOST}/${_consola_arg#http://github.com/}"
+              ;;
+          esac
+        else
+          case "$_consola_arg" in
+            -R | --repo)
+              _consola_expect_repo=1
+              ;;
+            https://github.com/*)
+              _consola_arg="https://${GH_HOST}/${_consola_arg#https://github.com/}"
+              ;;
+            http://github.com/*)
+              _consola_arg="https://${GH_HOST}/${_consola_arg#http://github.com/}"
+              ;;
+            --repo=github.com/*)
+              _consola_arg="--repo=${GH_HOST}/${_consola_arg#--repo=github.com/}"
+              ;;
+            --repo=https://github.com/*)
+              _consola_arg="--repo=https://${GH_HOST}/${_consola_arg#--repo=https://github.com/}"
+              ;;
+            --repo=http://github.com/*)
+              _consola_arg="--repo=https://${GH_HOST}/${_consola_arg#--repo=http://github.com/}"
+              ;;
+            -Rgithub.com/*)
+              _consola_arg="-R${GH_HOST}/${_consola_arg#-Rgithub.com/}"
+              ;;
+            -Rhttps://github.com/*)
+              _consola_arg="-Rhttps://${GH_HOST}/${_consola_arg#-Rhttps://github.com/}"
+              ;;
+            -Rhttp://github.com/*)
+              _consola_arg="-Rhttps://${GH_HOST}/${_consola_arg#-Rhttp://github.com/}"
+              ;;
+          esac
+        fi
+        set -- "$@" "$_consola_arg"
+        _consola_count=$((_consola_count - 1))
+      done
+    fi
+    unset _consola_relay_host _consola_count _consola_expect_repo _consola_arg
   fi
-  # A caller that exported `token` made this one exported too: unset, the real
-  # gh never gets the token under that name.
-  unset token
 fi
 exec /usr/local/lib/gh/gh "$@"

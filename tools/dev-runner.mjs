@@ -3,10 +3,11 @@
 //
 // The runner serves the shared pool ("Cloud · Design: Shared runner pools",
 // https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38): it calls the
-// API's runner routes with the pool's token, and each session's model key and git token come with
-// its claim, so the API must run the pool (no RUNNER_WORKSPACE_ID) and be able to open a
-// workspace's sealed model key (CONNECTION_SECRETS_KEY).
-import { effectiveEnv } from './dev-relay.mjs';
+// API's runner routes with the pool's token, and each session's claim carries a session relay
+// token rather than raw credentials, so the API must run the pool (no RUNNER_WORKSPACE_ID), hold
+// CONNECTION_SECRETS_KEY (to open a workspace's sealed model key for the relay), and configure the
+// relay (RELAY_SECRET, RELAY_URL, RELAY_INTERNAL_URL).
+import { effectiveEnv, RELAY_SETTINGS } from './dev-relay.mjs';
 
 /** Where the runner's settings live. */
 export const RUNNER_ENV = 'apps/runner/.env';
@@ -50,6 +51,10 @@ export function runnerSkipped(apiEnv, apiEnvFile, envFile, flags, shellEnv = pro
   }
   if (!env.CONNECTION_SECRETS_KEY) {
     return `skipped: ${apiEnvFile} sets no CONNECTION_SECRETS_KEY, which the shared pool opens each workspace's model key with (pnpm --filter @consola/cloud-api secrets-key:generate makes one)`;
+  }
+  const missingRelay = RELAY_SETTINGS.filter((n) => !env[n]);
+  if (missingRelay.length > 0) {
+    return `skipped: ${apiEnvFile} sets no ${missingRelay.join(', ')}, which the shared pool needs for session relay tokens (set all three, see apps/relay/README.md)`;
   }
   return null;
 }
