@@ -5,6 +5,7 @@ import type {
 } from '../../shared/harnessSignIn';
 import { CONVERSATION_PORT_MESSAGE } from '../../shared/machineConversation';
 import type {
+  ConversationCheckoutOptions,
   ConversationFolderAnswer,
   ConversationFolderAnswerResult,
   ConversationFolderQuestion,
@@ -18,7 +19,9 @@ import type {
  * takes the port the preload posts to the window; and it asks where an MCP app's saved document
  * is served for this window (`appDocumentAddress`), by the session and the attachment its tool
  * row names, never a path. A picture an answer embeds by its path on this computer is main's to
- * read (`readImage`), since main decides which files it reads.
+ * read (`readImage`), since main decides which files it reads. Where an empty conversation may
+ * start its work (the current checkout, a new worktree from a base, the previous worktree) is
+ * main's to read too (`checkoutOptions`), by the session alone.
  *
  * - **The port must come from main.** A frame inside the page (an MCP app's) can post to the
  *   window too, so only a message whose source is the window itself, of the preload's type and
@@ -177,6 +180,15 @@ export const conversationBridge = {
   async readImage(sessionId: string, path: string): Promise<Blob | undefined> {
     const image = await window.conversationAPI.readImage(sessionId, path);
     return image ? new Blob([new Uint8Array(image.bytes)], { type: image.type }) : undefined;
+  },
+
+  /**
+   * Where the session's empty conversation may start its work, as main reads it from the
+   * session's folder and records, for the composer's checkout strip: nothing offered beyond the
+   * current checkout for a window that does not hold the session's workspace.
+   */
+  checkoutOptions(sessionId: string): Promise<ConversationCheckoutOptions> {
+    return window.conversationAPI.checkoutOptions(sessionId);
   },
 
   /**

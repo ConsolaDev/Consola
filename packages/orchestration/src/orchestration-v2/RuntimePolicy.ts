@@ -7,6 +7,7 @@ import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
+import type * as Types from 'effect/Types';
 
 import * as ProviderInstanceRegistry from '../provider/ProviderInstanceRegistry.ts';
 import * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';
@@ -146,31 +147,32 @@ export const layerFromProjectStore: Layer.Layer<
           instance === undefined
             ? undefined
             : (yield* instance.snapshot.getSnapshot).supportedRuntimeModes;
-        const cwd =
-          input.thread.worktreePath ??
-          (yield* projects.get(input.thread.projectId).pipe(
-            Effect.mapError(
-              (cause) =>
-                new RuntimePolicyResolveError({
-                  projectId: input.thread.projectId,
-                  providerInstanceId: input.modelSelection.instanceId,
-                  cause,
-                }),
-            ),
-            Effect.flatMap(
-              Option.match({
-                onNone: () =>
-                  Effect.fail(
-                    new RuntimePolicyResolveError({
-                      projectId: input.thread.projectId,
-                      providerInstanceId: input.modelSelection.instanceId,
-                      cause: 'Project not found.',
-                    }),
-                  ),
-                onSome: (project) => Effect.succeed(project.workspaceRoot),
+        // A thread in a worktree runs there, and names its project's root, whose configuration the
+        // person trusts, beside it (`projectRoot`).
+        const projectRoot = yield* projects.get(input.thread.projectId).pipe(
+          Effect.mapError(
+            (cause) =>
+              new RuntimePolicyResolveError({
+                projectId: input.thread.projectId,
+                providerInstanceId: input.modelSelection.instanceId,
+                cause,
               }),
-            ),
-          ));
+          ),
+          Effect.flatMap(
+            Option.match({
+              onNone: () =>
+                Effect.fail(
+                  new RuntimePolicyResolveError({
+                    projectId: input.thread.projectId,
+                    providerInstanceId: input.modelSelection.instanceId,
+                    cause: 'Project not found.',
+                  }),
+                ),
+              onSome: (project) => Effect.succeed(project.workspaceRoot),
+            }),
+          ),
+        );
+        const cwd = input.thread.worktreePath ?? projectRoot;
         // The turn can still run in its own cwd, as a single-folder thread does.
         const workspace = yield* workspaceFolders
           .forThread({
@@ -184,13 +186,15 @@ export const layerFromProjectStore: Layer.Layer<
               ),
             ),
           );
-        return ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        const policy: Types.Mutable<ProviderAdapter.ProviderAdapterV2RuntimePolicy> = {
           runtimeMode: providerRuntimeMode(input.thread.runtimeMode, supportedRuntimeModes),
           interactionMode: input.thread.interactionMode,
           cwd,
-          ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
-          ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),
-        });
+        };
+        if (maxRuntimeMode !== undefined) policy.maxRuntimeMode = maxRuntimeMode;
+        if (workspace !== undefined && workspace.folders.length > 0) policy.workspace = workspace;
+        if (input.thread.worktreePath !== null) policy.projectRoot = projectRoot;
+        return ProviderAdapter.ProviderAdapterV2RuntimePolicy.make(policy);
       }),
     });
   }),

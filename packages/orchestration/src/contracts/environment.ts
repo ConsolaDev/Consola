@@ -92,6 +92,11 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   issues: Schema.optionalKey(Schema.Boolean),
   /** Side chats: hidden `lineage.sideChat` forks. Older servers ignore the fork flag. */
   sideChats: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Consola's: a conversation's own worktree, made when its first message asks for one, with the
+   * setup's progress and actions (`@consola/conversation/worktrees`).
+   */
+  worktrees: Schema.optionalKey(Schema.Boolean),
   /** Consola's: the threads of a session's subagents may be followed and read. Absent: not offered. */
   subagentThreads: Schema.optionalKey(Schema.Boolean),
   vcsBranchStatus: Schema.optionalKey(Schema.Boolean),

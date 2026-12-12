@@ -15,7 +15,6 @@ import * as Cause from 'effect/Cause';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import type * as DateTime from 'effect/DateTime';
-import * as FileSystem from 'effect/FileSystem';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as Schedule from 'effect/Schedule';
@@ -87,7 +86,6 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectStore.ProjectStoreV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const textGeneration = yield* TextGeneration.TextGeneration;
-  const fileSystem = yield* FileSystem.FileSystem;
   const titleModel = yield* ThreadTitleModel.ThreadTitleModel;
 
   const complete = (input: {
@@ -229,13 +227,11 @@ const make = Effect.gen(function* () {
           current.providerInstances[instanceId]?.driver ?? ProviderDriverKind.make(instanceId),
         configured: settings.textGenerationModelSelection,
       });
-      // Storage cleanup removes worktrees but keeps the path; CLIs cannot spawn in a missing cwd.
-      const worktreePath = projection.thread.worktreePath;
-      const worktreeExists =
-        worktreePath !== null &&
-        (yield* fileSystem.exists(worktreePath).pipe(Effect.orElseSucceed(() => false)));
+      // Always from the project's root: a worktree's branch may hold commits the person never
+      // saw, whose project settings must not load for a title (and a removed worktree keeps its
+      // path, where no CLI can spawn).
       const result = yield* textGeneration.generateThreadTitle({
-        cwd: worktreeExists ? worktreePath : project.value.workspaceRoot,
+        cwd: project.value.workspaceRoot,
         message: context.message,
         projectTitle: project.value.title,
         attachments: context.attachments,

@@ -616,3 +616,32 @@ describe('WorktreeService.prune', () => {
     expect(list).not.toContain('catalog-portal-pr-51');
   }, 30_000);
 });
+
+describe('WorktreeService.managedFolders', () => {
+  it("lists the root's linked worktrees, never a plain folder, a link or a run's own checkout", async () => {
+    const base = fs.realpathSync(tmpDir('consola-wt-managed-'));
+    const clone = path.join(base, 'catalog-portal');
+    initCloneWithCommit(clone, 'git@github.com:sprocket/catalog-portal.git');
+    const root = path.join(base, 'worktrees');
+    fs.mkdirSync(root);
+    const service = new WorktreeService(root);
+
+    const linked = path.join(root, 'catalog-portal-1a2b3c4d');
+    execFileSync('git', ['-C', clone, 'worktree', 'add', '-q', '-b', 'consola/1a2b3c4d', linked]);
+    fs.mkdirSync(path.join(root, 'notes'));
+    fs.symlinkSync(linked, path.join(root, 'catalog-portal-link'));
+    // A run's own checkout: a `.git` pointer, its git folder in `run-git/` beside the root.
+    const runOwned = path.join(root, 'catalog-portal-run-0f1e2d3c');
+    fs.mkdirSync(runOwned);
+    fs.writeFileSync(path.join(runOwned, '.git'), 'gitdir: elsewhere\n');
+    fs.mkdirSync(path.join(base, 'run-git', 'catalog-portal-run-0f1e2d3c.git'), {
+      recursive: true,
+    });
+
+    expect(service.managedFolders()).toEqual([linked]);
+    await expect(service.mainRepoOf(linked)).resolves.toBe(clone);
+    await expect(service.mainRepoOf(path.join(root, 'notes'))).resolves.toBeNull();
+    // No root yet: nothing.
+    expect(new WorktreeService(path.join(base, 'missing')).managedFolders()).toEqual([]);
+  }, 30_000);
+});

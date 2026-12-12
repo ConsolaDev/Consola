@@ -16,6 +16,7 @@ import type { LogNode, LogNodeKind } from '@consola/conversation-client/work-log
 import { mcpAppFromToolItem } from '@consola/harness-core/shared/toolOutput';
 
 import type { TurnItemRef } from '../items/itemSource.ts';
+import { isWorktreePreparation } from '../items/worktreePreparation.ts';
 import type { TimelineRow } from './rows.ts';
 
 /** One step of the work log: what its row draws, the same object while its item is unchanged. */
@@ -249,6 +250,9 @@ function classify(
     case 'todo_list':
       return { kind: 'line', member: true, foldable: true };
     case 'command_execution':
+      // The host's wait for a worktree is recorded as a command, though none ran: its own quiet
+      // line (`items/worktreePreparation.ts`), never a step of the log.
+      return isWorktreePreparation(item) ? CARD : STEP;
     case 'file_change':
     case 'file_search':
     case 'web_search':

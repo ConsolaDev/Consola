@@ -95,6 +95,17 @@ server named every harness; where it did, it now asks the host:
     host fills it with, is the thread's own instance (`providerInstanceId`), on
     the configured model when that is on the instance, else on the driver's
     text model (harness-core's per-driver table, else its default model).
+    A title is always generated from the project's root, never from the
+    thread's worktree: a worktree's branch may hold commits the person never
+    saw, whose project settings must not load for a title. A branch name may
+    keep to its instance the same way (`BranchNameRequest`'s `instanceOnly`),
+    which the machine host asks for when it names a conversation's worktree
+    branch (`packages/host/AGENTS.md`, "A conversation's own worktree").
+- **A thread in a worktree** runs there (`RuntimePolicy`'s `cwd`) and names
+  its project's root beside it (`projectRoot`, harness-core's runtime policy),
+  so a harness whose CLI can load a project's configuration from another
+  folder loads it from the checkout the person trusts (Claude's
+  `projectConfigRoot`). A thread in its root names none.
 - **The usage hub** (t3's CLIProxyAPI usage sources, `usage/UsageLimitSources.ts`
   and `cliproxyApi.ts`), which no host composes, is gone; its reset fallback,
   which the ingestion reads, is `usage/UsageLimitResetFallback.ts`.
@@ -126,6 +137,15 @@ here:
   holds of t3's `contracts` (`src/contracts/`), so a host names them here,
   never a path inside it. It does not carry the answers of t3's session read
   or its not-found error, which only the host's routes t3's client called used.
+- `contracts/worktreeSetup.ts`: a worktree's setup snapshot, its stages and
+  phases (`WorktreeSetupTracker`'s shapes) moved to
+  `@consola/conversation/worktrees`, where a conversation's client reads them;
+  this file re-exports them under the same names, beside t3's
+  `worktreeSetup.cancel` shapes, which stay here. The environment's
+  capabilities (`contracts/environment.ts`, `ExecutionEnvironmentCapabilities`)
+  name Consola's `worktrees` beside t3's: a host that makes a conversation's own
+  worktree when its first message asks for one (the machine host's,
+  `packages/host/AGENTS.md`, "A conversation's own worktree").
 - `config.ts` `layerEmbedded(baseDir)`: t3's `ServerConfig` for a program that
   runs the orchestration inside itself, with no HTTP server, browser or
   telemetry of t3's, over t3's paths under `baseDir`.
@@ -271,10 +291,12 @@ need the orchestrator (`ClaudeOrchestration.integration.test.ts`,
 `CodexReplayRuns.integration.test.ts`), the registry's merges of Antigravity's
 snapshots (`provider/ProviderRegistry.antigravity.test.ts`, from t3's
 `AntigravityProvider.test.ts` at `c1bc3845`), text generation's routing
-(`textGeneration/TextGeneration.test.ts`, a title kept to its instance
-included), where a thread's title goes
+(`textGeneration/TextGeneration.test.ts`, a title and a branch name kept to
+their instance included), where a thread's title goes
 (`orchestration-v2/ThreadTitleRegenerationService.test.ts`: its own title
-model before its project's and the server's), the manifest's fallback to its
+model before its project's and the server's, from the project's root), where
+a turn runs (`orchestration-v2/RuntimePolicy.test.ts`: a worktree, with its
+project's root beside it), the manifest's fallback to its
 bundled policy (`provider/ModelManifest.test.ts`) and a managed policy that
 names drivers the host does not register (`policy/managedProviders.test.ts`), and the
 tests of what it took from t3's copy, beside their modules (`contracts/`,

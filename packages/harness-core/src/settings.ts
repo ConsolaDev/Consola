@@ -264,6 +264,15 @@ export const ClaudeSettings = makeProviderSettingsSchema(
     settingSources: Schema.optionalKey(Schema.Array(ClaudeSettingSource)).pipe(
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
+    /**
+     * Claude Code tools a session never offers (the SDK's `disallowedTools`), beside any a turn
+     * names itself. A host sets it on an instance whose sessions must not reach a tool (Consola's
+     * machine host turns off `EnterWorktree` and `ExitWorktree`, so a conversation moves to a
+     * worktree only through the host's own tool, which follows it).
+     */
+    disallowedTools: Schema.optionalKey(Schema.Array(Schema.String)).pipe(
+      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+    ),
   },
   {
     order: ['binaryPath', 'homePath', 'autoCompactWindow', 'idleCompaction', 'launchArgs'],

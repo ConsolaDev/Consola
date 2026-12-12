@@ -202,6 +202,7 @@ interface Conversation {
   /** Sessions an OS notification would ring for. */
   notified: string[];
   facts: ConversationFacts[];
+  moves: Array<string | null>;
   snoozer: Snoozer;
   ledger: JsonAttentionLedger;
   usageLimits: UsageLimitService;
@@ -408,6 +409,8 @@ async function openConversation(
     modelInfo: async () => undefined,
   });
   const facts: ConversationFacts[] = [];
+  /** Where the conversation's thread worked, each time it moved (its first reading included). */
+  const moves: Array<string | null> = [];
   const conversationAttention = new ConversationAttention({
     getWorkspaces,
     emit: (instanceId, next) => {
@@ -424,6 +427,7 @@ async function openConversation(
       personActed: (instanceId) => snoozer?.personActed(instanceId),
     },
     namer: { conversationChanged: (sessionId, read) => namer.conversationChanged(sessionId, read) },
+    folder: { moved: (_sessionId, worktreePath) => moves.push(worktreePath) },
   });
   const attentions: Attention[] = [];
   const notified: string[] = [];
@@ -516,6 +520,7 @@ async function openConversation(
     names,
     notified,
     facts,
+    moves,
     snoozer,
     ledger,
     usageLimits,
@@ -600,6 +605,8 @@ describe('main follows a conversation on the machine host (replayed)', () => {
       expect(conversation.names).toEqual([standInName(fixtureText), titled]);
       expect(titled).toBe((await conversation.projection())?.thread.title);
       expect(conversation.session().nameIsUserSet).toBeUndefined();
+      // The thread worked in the session's own folder throughout: said once, as it was followed.
+      expect(conversation.moves).toEqual([null]);
       expectKeptReadsTheSame(conversation);
     },
     TEST_TIMEOUT_MS,

@@ -64,6 +64,7 @@ import {
   managedRuntimeModeCeilingMessage,
 } from '../contracts/index.ts';
 import { isRuntimeModeAbove } from '@consola/harness-core';
+import { WORKSPACE_PREPARATION_SIGNAL } from '@consola/conversation/worktrees';
 import {
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
   CommandId,
@@ -8948,9 +8949,11 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
       const preparationTurnItem: OrchestrationV2TurnItem | null =
         dispatchMode.type === 'defer_start'
           ? {
-              id: idAllocator.derive.turnItemFromProviderItem({
-                driver: adapter.driver,
-                nativeItemId: `workspace-preparation:${runId}`,
+              // A run's signal, which no harness's item can be named as, so a view tells the
+              // preparation by its id (`workspacePreparationTurnItemId`), never by its words.
+              id: idAllocator.derive.runSignalTurnItem({
+                runId,
+                signal: WORKSPACE_PREPARATION_SIGNAL,
               }),
               threadId: command.threadId,
               runId,

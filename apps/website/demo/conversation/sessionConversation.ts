@@ -253,6 +253,9 @@ function viewOf(
     sideChatsOffered: false,
     sideChats: [],
     selectedSideChat: null,
+    // No host makes worktrees here: the pane draws no checkout strip (main's stand-in offers only
+    // the current checkout) and no setup card.
+    worktreeSetup: null,
   };
 }
 
@@ -339,6 +342,8 @@ function openDemoConversation(session: SessionRef): Live.SessionConversation {
     sideChat: () => NO_SIDE_CHAT,
     subagents,
     running,
+    // No first message asks for a worktree here, so no setup card offers a move.
+    worktreeSetupAction: () => Promise.reject(new Error(NOT_IN_THE_DEMO)),
     retry: () => {},
     followAgain: () => {},
     close() {

@@ -300,6 +300,9 @@ export interface Workspace {
   // (`Preferences.agentBrowserAccess`, on by default). Optional, so no
   // migration: a workspace that was on (absent) follows the app, which is on.
   browserAgentAccess?: BrowserAgentAccessOverride;
+  // Where a new conversation starts its work: `'new-worktree'` for a worktree
+  // of its own, or absent for the current checkout. Optional, so no migration.
+  conversationCheckout?: 'new-worktree';
   createdAt: number;
   updatedAt: number;
 }
@@ -471,6 +474,7 @@ export type WorkspaceUpdates = Partial<
     | 'sessionTitles'
     | 'worktreeCleanup'
     | 'browserAgentAccess'
+    | 'conversationCheckout'
   >
 >;
 

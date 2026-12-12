@@ -52,6 +52,16 @@
  * - **A usage limit** (`usageLimit`, the app's facts): a strip attached to the top of the box says
  *   the harness stopped on its limit, when it resets and how long until then, with the app's
  *   choices (`UsageLimitBanner.tsx`), announced politely through a status region of its own.
+ * - **A worktree being set up** (`worktreeSetup`, the app's): a card just above the box shows the
+ *   stages of the worktree a first message waits on, with Cancel and Work in the current
+ *   checkout, and a preparation that failed or was cancelled, read from the thread, with Retry and
+ *   Work in the current checkout (`WorktreeSetupCard.tsx`).
+ * - **Where it works** (`checkout`, where the app's host makes worktrees): a quiet row under the
+ *   box offers the empty conversation the current checkout, a new worktree from a base, or the
+ *   previous worktree (`CheckoutStrip.tsx`); the first message carries the choice, and once the
+ *   thread has a run the row is gone. A worktree the app could not describe (no
+ *   base), or a first message sent before the app has read where it may work (`pending`), is
+ *   refused before it is sent, in words, never sent as the current checkout.
  * - **Not offered here:** `@` mentions of models or threads (a session's host serves its one
  *   thread, and a model picker is the app's), attachments in an answer to a question, and editing
  *   a queued message (the host does not offer it: remove it and write it again).
@@ -85,6 +95,14 @@ import type {
 } from 'react';
 
 import { attachFiles, ComposerAttachments } from './attachments.tsx';
+import {
+  checkoutProblem,
+  firstMessageWorkspace,
+  sameWorkspace,
+  shownCheckout,
+} from './checkout.ts';
+import type { ComposerCheckout } from './checkout.ts';
+import { CheckoutStrip } from './CheckoutStrip.tsx';
 import { ComposerChips } from './chips.tsx';
 import {
   armedFresh,
@@ -115,6 +133,9 @@ import { composerPlaceholder } from './placeholder.ts';
 import { UsageLimitBanner } from './UsageLimitBanner.tsx';
 import { usageLimitAnnouncement } from './usageLimit.ts';
 import type { ComposerUsageLimit } from './usageLimit.ts';
+import { WorktreeSetupCard } from './WorktreeSetupCard.tsx';
+import { worktreeSetupAnnouncement, worktreeSetupShown } from './worktreeSetup.ts';
+import type { ComposerWorktreeSetup } from './worktreeSetup.ts';
 import { ApprovalCard, QuestionsCard } from './RequestCards.tsx';
 import { keptQuestionDrafts } from './questionDrafts.ts';
 import type { QuestionDrafts, QuestionDraftsUpdate } from './questionDrafts.ts';
@@ -199,6 +220,21 @@ export interface ConversationComposerProps {
    * (`UsageLimitBanner.tsx`). Null or left out, none.
    */
   readonly usageLimit?: ComposerUsageLimit | null | undefined;
+  /**
+   * Where the conversation works, where the app offers a choice (its host makes worktrees): a
+   * quiet row under the box offers the empty conversation the current checkout, a new worktree or
+   * the previous one (`CheckoutStrip.tsx`), and its first message carries the choice
+   * (`checkout.start`); once the thread has a run, no row is drawn. Null or left
+   * out, none (cloud-web passes none).
+   */
+  readonly checkout?: ComposerCheckout | null | undefined;
+  /**
+   * The worktree a first message waits on, as the app follows it: a card just above the box shows
+   * its stages while the host sets it up, with Cancel and Work in the current
+   * checkout, and a preparation that failed or was cancelled, with Retry and Work in the current
+   * checkout (`WorktreeSetupCard.tsx`). Null or left out, none.
+   */
+  readonly worktreeSetup?: ComposerWorktreeSetup | null | undefined;
   /** The message box's name for a screen reader. */
   readonly 'aria-label'?: string | undefined;
 }
@@ -505,6 +541,8 @@ export function ConversationComposer({
   controls,
   menus: menusSource,
   usageLimit = null,
+  checkout = null,
+  worktreeSetup = null,
   'aria-label': ariaLabel = 'Message',
 }: ConversationComposerProps) {
   const facts = useMemo(() => composerFacts(projection), [projection]);
@@ -528,6 +566,8 @@ export function ConversationComposer({
   }, [caughtUp, facts.requests, questionDrafts, onQuestionDraftsChange]);
   // Said once a send is refused for its length, until the person types again.
   const [lengthRefused, setLengthRefused] = useState(false);
+  // Said once a first message is refused for its checkout's choice, while that choice stands.
+  const [checkoutRefused, setCheckoutRefused] = useState(false);
   // What refused the last files attached, until the person attaches or removes one again.
   const [attachRefusal, setAttachRefusal] = useState<string | null>(null);
   // A side chat starting (`/side`), and why the last did not, until the person types again.
@@ -638,14 +678,22 @@ export function ConversationComposer({
 
   const text = draft.text.trim();
   const ready = projection !== null && status !== 'failed';
+  // What the thread's first message carries for where it works; nothing for any other message.
+  const workspace = firstMessageWorkspace(checkout, facts.firstMessage);
+  // Once the thread has a message, where it works is the app's to say elsewhere.
+  const strip = shownCheckout(checkout, facts.firstMessage);
   const busy = message.busy || sideChatBusy;
   const canSend = ready && (text.length > 0 || attachments.length > 0) && !busy;
+  // A first message asks for a place too, so another choice makes it a new message. Once the
+  // thread has a run (the host may have taken it after all), only its text and files count.
   const resending =
     draft.unconfirmed !== null &&
     draft.unconfirmed.steerRefused !== true &&
     draft.unconfirmed.text === text &&
-    carriesAttachments(draft.unconfirmed, attachments);
+    carriesAttachments(draft.unconfirmed, attachments) &&
+    (!facts.firstMessage || sameWorkspace(draft.unconfirmed.command.workspace, workspace));
   const lengthProblem = lengthRefused ? tooLong(text) : null;
+  const placeProblem = checkoutRefused ? checkoutProblem(checkout, facts.firstMessage) : null;
   const hasContent = text.length > 0 || attachments.length > 0;
   const submitName = resending && !message.busy ? 'Send again' : facts.running ? 'Queue' : 'Send';
 
@@ -676,6 +724,8 @@ export function ConversationComposer({
     const titleSeed = body === '' ? (attachments[0]?.name ?? '') : body;
     if (facts.firstMessage && titleSeed !== '') command = { ...command, titleSeed };
     if (modelSelection !== undefined) command = { ...command, modelSelection };
+    // The first message asks for the worktree the person chose; the host prepares it before it.
+    if (workspace !== undefined) command = { ...command, workspace };
     // `/clear` armed it: the harness starts a new context in the same thread.
     if (freshAvailable && draft.freshContext === true) command = { ...command, freshContext: true };
     return {
@@ -750,6 +800,11 @@ export function ConversationComposer({
     // `/clear` sent alone arms a fresh context instead of being sent (t3's `useComposerSend`).
     if (freshAvailable && attachments.length === 0 && isClearComposerCommand(text)) {
       changeDraft((current) => armedFresh(typed('')(current)));
+      return;
+    }
+    // A worktree chosen that the app could not describe is never sent as the current checkout.
+    if (checkoutProblem(checkout, facts.firstMessage) !== null) {
+      setCheckoutRefused(true);
       return;
     }
     // The same text and attachments again, unconfirmed, are the same message: the very command,
@@ -918,6 +973,9 @@ export function ConversationComposer({
         onSubmit={onSubmit}
         ref={form}
       >
+        {worktreeSetup === null || worktreeSetupShown(worktreeSetup) === null ? null : (
+          <WorktreeSetupCard onGoneWithFocus={focusBox} setup={worktreeSetup} />
+        )}
         {usageLimit === null ? null : (
           <UsageLimitBanner limit={usageLimit} onGoneWithFocus={focusBox} />
         )}
@@ -954,6 +1012,7 @@ export function ConversationComposer({
                 const { value, selectionStart } = event.currentTarget;
                 changeDraft(typed(value));
                 setLengthRefused(false);
+                setCheckoutRefused(false);
                 setSideChatRefusal(null);
                 menus.edited(value, selectionStart);
               }}
@@ -985,9 +1044,13 @@ export function ConversationComposer({
           <span className="cui-visually-hidden" role="status">
             {usageLimit === null ? '' : usageLimitAnnouncement(usageLimit, mountedAt)}
           </span>
-          {refusal === null && lengthProblem === null ? null : (
+          {/* Always on the page while live, so what the worktree setup card says is announced. */}
+          <span className="cui-visually-hidden" role="status">
+            {worktreeSetupAnnouncement(worktreeSetup)}
+          </span>
+          {refusal === null && lengthProblem === null && placeProblem === null ? null : (
             <div className="cui-composer-error" role="alert">
-              {lengthProblem ?? refusal}
+              {lengthProblem ?? placeProblem ?? refusal}
             </div>
           )}
           {attachRefusal === null ? null : (
@@ -1073,6 +1136,7 @@ export function ConversationComposer({
             ) : null}
           </div>
         </div>
+        {strip === null ? null : <CheckoutStrip checkout={strip} />}
       </form>
     </div>
   );

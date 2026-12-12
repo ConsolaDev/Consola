@@ -333,8 +333,9 @@ contextBridge.exposeInMainWorld('workspaceAPI', {
   deleteSession: (
     workspaceId: string,
     sessionId: string,
+    options?: { removeWorktree?: boolean },
   ): Promise<SessionDeleteOutcome | undefined> =>
-    ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_SESSION_DELETE, workspaceId, sessionId),
+    ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_SESSION_DELETE, workspaceId, sessionId, options),
 
   forkSession: (workspaceId: string, sessionId: string): Promise<Session> =>
     ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_SESSION_FORK, workspaceId, sessionId),
@@ -557,8 +558,8 @@ contextBridge.exposeInMainWorld('usageLimitsAPI', {
 contextBridge.exposeInMainWorld('worktreeCleanupAPI', {
   preview: (request: CleanupPreviewRequest): Promise<CleanupPreview> =>
     ipcRenderer.invoke(IPC_CHANNELS.WORKTREE_CLEANUP_PREVIEW, request),
-  run: (workspaceId?: string): Promise<CleanupReport> =>
-    ipcRenderer.invoke(IPC_CHANNELS.WORKTREE_CLEANUP_RUN, workspaceId),
+  run: (workspaceId?: string, confirmed?: { orphans: string[] }): Promise<CleanupReport> =>
+    ipcRenderer.invoke(IPC_CHANNELS.WORKTREE_CLEANUP_RUN, workspaceId, confirmed),
   history: (workspaceId?: string): Promise<CleanupHistoryEntry[]> =>
     ipcRenderer.invoke(IPC_CHANNELS.WORKTREE_CLEANUP_HISTORY, workspaceId),
   isManaged: (dir: string): Promise<boolean> =>
@@ -827,6 +828,8 @@ contextBridge.exposeInMainWorld('conversationAPI', {
     ipcRenderer.invoke(IPC_CHANNELS.CONVERSATION_APP_DOCUMENT_ADDRESS, sessionId, attachmentId),
   readImage: (sessionId, path) =>
     ipcRenderer.invoke(IPC_CHANNELS.CONVERSATION_READ_IMAGE, sessionId, path),
+  checkoutOptions: (sessionId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CONVERSATION_CHECKOUT_OPTIONS, sessionId),
   signIn: (sessionId, runId) =>
     ipcRenderer.invoke(IPC_CHANNELS.CONVERSATION_SIGN_IN, sessionId, runId),
   cancelSignIn: (sessionId) =>

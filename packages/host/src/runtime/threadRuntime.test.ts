@@ -266,6 +266,41 @@ describe('ThreadRuntime', () => {
     REPLAY_TIMEOUT_MS,
   );
 
+  // A message that defers its start for a worktree would wait in `preparing` for good where
+  // nothing makes worktrees: the session host (and a machine host with no worktrees folder) has no
+  // `OpenPolicy.worktrees`, so it is refused before the orchestration sees it.
+  it(
+    'refuses a message that defers its start for a worktree where nothing makes worktrees',
+    () =>
+      withState((stateDir) =>
+        Effect.gen(function* () {
+          const spec = sessionSpec('no-worktrees', stateDir);
+          const handle = yield* (yield* ThreadRuntime.ThreadRuntime).open(spec);
+          expect(handle.worktrees).toBeNull();
+          const message = sendMessage(
+            spec,
+            'Fix the sprocket',
+            handle.snapshot().thread.modelSelection,
+          );
+          if (message.type !== 'message.dispatch') throw new Error('not a message');
+          const refused = yield* handle
+            .dispatch({
+              ...message,
+              dispatchMode: {
+                type: 'defer_start',
+                workspaceStrategy: { type: 'worktree', baseRef: 'main', startFromOrigin: true },
+              },
+            })
+            .pipe(Effect.flip);
+          expect(refused).toBeInstanceOf(ThreadRuntime.WorkspaceStartRefused);
+          expect(refused.message).toBe(ThreadRuntime.MAKES_NO_WORKTREES);
+          expect(handle.snapshot().runs).toEqual([]);
+          expect(handle.snapshot().messages).toEqual([]);
+        }).pipe(Effect.scoped, Effect.provide(ThreadRuntime.layer({ stateDir }))),
+      ).pipe(Effect.runPromise),
+    REPLAY_TIMEOUT_MS,
+  );
+
   it(
     'fails `ended` once the stream that keeps its snapshot current ends, and only then',
     () =>

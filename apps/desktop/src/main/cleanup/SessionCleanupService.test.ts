@@ -453,6 +453,22 @@ describe('the shared safety rules', () => {
     expect(fs.existsSync(dir)).toBe(true);
   });
 
+  it('takes the worktree a conversation’s thread moved into, its own folder the scope’s', async () => {
+    const { dir, head } = rig.worktree('consola/thread-dddd');
+    const conversation = rig.session({ name: 'Thread', onMachineHost: true, agentCwd: dir });
+    rig.pr('head:consola/thread-dddd', 9, 'merged', head);
+
+    const result = await rig.service().cleanupStale(ALL, { prStates: ['merged'] });
+    expect(result.removed).toEqual([
+      expect.objectContaining({
+        sessionId: conversation.id,
+        worktree: 'removed',
+        branch: 'deleted',
+      }),
+    ]);
+    expect(fs.existsSync(dir)).toBe(false);
+  });
+
   it('keeps sessions the new guards protect, under the reasons the tools already report', async () => {
     const shown = rig.worktree('shown');
     const recent = rig.worktree('recent');
@@ -546,6 +562,15 @@ describe('deleteSession', () => {
     });
     expect(rig.sessionIds()).toEqual([session.id]);
     expect(fs.existsSync(dir)).toBe(true);
+  });
+
+  it('deletes a conversation with the worktree its thread works in', async () => {
+    const { dir } = rig.worktree('consola/thread-eeee');
+    const conversation = rig.session({ name: 'Thread', onMachineHost: true, agentCwd: dir });
+    const outcome = await rig.service().deleteSession(ALL, conversation.id);
+    expect(outcome).toMatchObject({ worktree: 'removed', branch: 'deleted' });
+    expect(rig.sessionIds()).toEqual([]);
+    expect(fs.existsSync(dir)).toBe(false);
   });
 
   it('never touches a scope folder', async () => {

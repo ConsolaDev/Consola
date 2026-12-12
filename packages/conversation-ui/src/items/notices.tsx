@@ -6,12 +6,14 @@
 import { contextCompactionLabel } from '@consola/conversation-client/work-log/presentation';
 import type { ReactNode } from 'react';
 
+import { WorktreeIcon } from '../composer/icons.tsx';
 import { LogIcon } from '../log/icons.tsx';
 import { FailureIcon, InfoIcon, PlugIcon, WarningIcon } from './icons.tsx';
 import { Markdown } from '../markdown/Markdown.tsx';
 import { Divider } from './Divider.tsx';
 import type { ItemOf } from './messages.tsx';
 import { Disclosure, ItemRow } from './parts.tsx';
+import { worktreePreparationWords } from './worktreePreparation.ts';
 
 export function RunInterruptRequestView({
   item,
@@ -118,6 +120,21 @@ export function McpSignInGroupView({
             ))}
           </ul>
         </Disclosure>
+      </NoticeLine>
+    </ItemRow>
+  );
+}
+
+/**
+ * The host's wait for a worktree (`items/worktreePreparation.ts`), which the orchestration records
+ * as a command though none ran: one quiet line with the worktree's mark, and what happened.
+ * `CommandExecutionView` hands it here.
+ */
+export function WorktreePreparationView({ item }: { readonly item: ItemOf<'command_execution'> }) {
+  return (
+    <ItemRow kind={item.type} status={item.status}>
+      <NoticeLine icon={<WorktreeIcon />} level={item.status === 'failed' ? 'error' : 'info'}>
+        {worktreePreparationWords(item.status)}
       </NoticeLine>
     </ItemRow>
   );

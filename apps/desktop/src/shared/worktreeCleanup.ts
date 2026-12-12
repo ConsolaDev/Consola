@@ -38,6 +38,11 @@ export type BlockerKind =
   | 'busy'
   /** A session on it is open in a window. */
   | 'shown'
+  /**
+   * A session on it is a conversation main has open on the machine host: the sweep waits for
+   * Consola to restart, as removing the folder would fail its next turn or have a window rebuild it.
+   */
+  | 'open-on-host'
   /** An automation run is holding a session on it, or holds it as its checkout. */
   | 'held'
   /** A session on it was active within the quiet period. */
@@ -253,6 +258,12 @@ export interface CleanupEntry {
   /** Remove: why it qualifies. Keep: why it stays. */
   reason: string;
   trigger?: CleanupTrigger;
+  /**
+   * A worktree no session names: `wanted` when a delete asked for it to go and a passing guard
+   * kept it (the sweep tries it again), `orphan` for any other, which goes only when the person
+   * confirms it in Clean up now. Absent for a session's worktree or a run's own checkout.
+   */
+  leftover?: 'wanted' | 'orphan';
 }
 
 export interface CleanupPreview {
@@ -309,15 +320,33 @@ export function describeTrigger(trigger: CleanupTrigger): string {
  */
 export interface CleanupPreviewRequest {
   workspaceId?: string;
+  /**
+   * The person's own preview: list the worktrees no session names too, those a delete wanted gone
+   * and the orphans Clean up now would remove once confirmed. Never with `global` or `override`,
+   * whose preview says only what the rules would do.
+   */
+  leftovers?: boolean;
   /** Global rules to judge by instead of the stored ones. */
   global?: WorktreeCleanupRules;
   /** A workspace override to judge by instead of its stored one; null is Inherit. */
   override?: { workspaceId: string; value: WorkspaceWorktreeCleanup | null };
 }
 
-/** What deleting a session will do to its worktree, as main's sentence; null when nothing beyond today's delete. */
+/**
+ * What deleting a session will do to its worktree, as main's sentence; null when nothing beyond
+ * today's delete. With a `choice`, the sentence says what removing the worktree does, or why it
+ * stays, whichever way the person answers.
+ */
 export interface SessionDeletePreview {
   worktree: string | null;
+  /**
+   * Offered when the session works in a managed worktree (its `cwd`'s or its `agentCwd`'s) no
+   * other session uses and that could go now: the person may choose whether it goes with the
+   * session ("Also remove its worktree"), checked by default when the "you delete the session"
+   * rule is on. One that would stay whatever was chosen gets no choice; the sentence says why.
+   * Their answer is `deleteSession`'s `removeWorktree`; removal is judged again either way.
+   */
+  choice?: { path: string; branch: string | null; defaultRemove: boolean };
 }
 
 /**

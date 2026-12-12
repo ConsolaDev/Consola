@@ -50,6 +50,10 @@
       "types": "./src/operations/sideChat.ts",
       "import": "./src/operations/sideChat.ts"
     },
+    "./operations/worktree-setup": {
+      "types": "./src/operations/worktreeSetup.ts",
+      "import": "./src/operations/worktreeSetup.ts"
+    },
     "./provider-clients": {
       "types": "./src/providerClients.ts",
       "import": "./src/providerClients.ts"
@@ -149,6 +153,10 @@
     "./state/turn-item-presentation": {
       "types": "./src/state/turnItemPresentation.ts",
       "import": "./src/state/turnItemPresentation.ts"
+    },
+    "./state/worktree-setup": {
+      "types": "./src/state/worktreeSetup.ts",
+      "import": "./src/state/worktreeSetup.ts"
     },
     "./user-message": {
       "types": "./src/userMessage.ts",

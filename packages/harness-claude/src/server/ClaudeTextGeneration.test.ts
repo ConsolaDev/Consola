@@ -4,6 +4,7 @@ import { ProviderInstanceId } from '@consola/conversation';
 import { ClaudeSettings } from '@consola/harness-core';
 import { writeFakeCli } from '@consola/harness-testing/fakeCli';
 import * as TestProviderHost from '@consola/harness-testing/TestProviderHost';
+import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as FileSystem from 'effect/FileSystem';
 import * as Layer from 'effect/Layer';
@@ -50,6 +51,17 @@ const argumentsFor = (settings: Partial<ClaudeSettings>) =>
     return JSON.parse(yield* fileSystem.readFileString(argsFile)) as string[];
   });
 
+/** A fake `claude` that answers a branch name, whatever it is asked. */
+const fakeClaudeBranch = (directory: string) =>
+  writeFakeCli({
+    directory,
+    name: 'claude',
+    source: [
+      'process.stdin.resume();',
+      'process.stdin.on("end", () => process.stdout.write(JSON.stringify({ structured_output: { branch: "fix catalog search" } })));',
+    ].join('\n'),
+  });
+
 const sourcesOf = (args: readonly string[]) => {
   const at = args.indexOf('--setting-sources');
   return at === -1 ? undefined : args[at + 1];
@@ -72,5 +84,37 @@ it.layer(Layer.provideMerge(TestProviderHost.layer(), NodeServices.layer))(
         }),
       );
     });
+
+    // Its operations carry what they need from where it was made: a caller that runs one with no
+    // services of its own (the machine host naming a conversation's worktree branch) gets an
+    // answer, never `Service not found`.
+    it.effect('names a branch for a caller that provides no services', () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const directory = yield* fileSystem.realPath(yield* fileSystem.makeTempDirectoryScoped());
+        const generation = yield* makeClaudeTextGeneration({
+          ...DEFAULT_CLAUDE_SETTINGS,
+          binaryPath: fakeClaudeBranch(directory),
+        });
+        // Run with no service at all, as a caller that provides none.
+        const exit = yield* Effect.promise(() =>
+          Effect.runPromiseExitWith(Context.empty())(
+            generation.generateBranchName({
+              cwd: directory,
+              message: 'Fix the catalog-portal search.',
+              modelSelection: {
+                instanceId: ProviderInstanceId.make('claudeAgent'),
+                model: 'claude-haiku-4-5',
+              },
+              naming: { mode: 'static', prefix: 'consola', instructions: '' },
+            }),
+          ),
+        );
+        expect(exit).toMatchObject({
+          _tag: 'Success',
+          value: { branch: 'consola/fix-catalog-search' },
+        });
+      }),
+    );
   },
 );

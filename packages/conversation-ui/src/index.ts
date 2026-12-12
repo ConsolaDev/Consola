@@ -93,6 +93,39 @@ export {
   WAKE_NOW,
 } from './composer/usageLimit.ts';
 export {
+  BASE_LABEL,
+  CHECKOUT_CHOICES,
+  CHECKOUT_LABEL,
+  CHECKOUT_NOT_READY_WORDS,
+  CHECKOUT_READ_FAILED_WORDS,
+  type CheckoutChoice,
+  CHOOSE_A_BASE_WORDS,
+  type ComposerCheckout,
+  type ComposerCheckoutPending,
+  type ComposerCheckoutPrevious,
+  type ComposerCheckoutWhere,
+  CURRENT_CHECKOUT,
+  folderNameOf,
+  NEW_WORKTREE,
+  PREVIOUS_WORKTREE,
+  START_FROM_ORIGIN,
+  workspaceStartFor,
+} from './composer/checkout.ts';
+export {
+  CANCEL_SETUP_WORDS,
+  type ComposerWorktreeSetup,
+  RETRY_SETUP_WORDS,
+  SETTING_UP_WORDS,
+  SETUP_CANCELLED_WORDS,
+  SETUP_FAILED_WORDS,
+  WORK_IN_CURRENT_CHECKOUT,
+  WORKTREE_SETUP_LABEL,
+  type WorktreeSetupFailure,
+  worktreeSetupFailure,
+  worktreeSetupShown,
+} from './composer/worktreeSetup.ts';
+export { WORKTREE_SET_UP_WORDS } from './items/worktreePreparation.ts';
+export {
   ComposerMenu,
   ComposerModelPickerContext,
   type ComposerModelPickerOpener,

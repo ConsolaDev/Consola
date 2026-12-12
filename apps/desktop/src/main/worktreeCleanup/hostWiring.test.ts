@@ -40,6 +40,33 @@ describe("main's worktree cleanup", () => {
     );
   });
 
+  it('judges what no session names on the machine host’s answer, and tries again what a delete wanted gone', () => {
+    expect(cleanupDeps()).toMatch(
+      /\n {4}hostWorktrees: async \(\) => \(await conversations\?\.service\.hostWorktrees\(\)\) \?\? null,\n/,
+    );
+    expect(cleanupDeps()).toMatch(/\n {4}removalsWanted,\n/);
+    expect(cleanupDeps()).toMatch(
+      /\n {4}onRemovalWanted: \(\) => worktreeSweeper\?\.kick\(REMOVAL_RETRY_MS\),\n/,
+    );
+    // Kept on disk across launches.
+    expect(ipc).toMatch(/'worktree-removals-wanted\.json'/);
+  });
+
+  it('leaves an open conversation’s worktree to the sweep until a restart, and closes it on a delete', () => {
+    expect(cleanupDeps()).toMatch(
+      /\n {4}isOpenOnHost: \(session\) => conversations\?\.service\.isOpenOnHost\(session\.id\) \?\? false,\n/,
+    );
+    expect(cleanupDeps()).toMatch(/\n {4}hostPid: \(\) => conversations\?\.host\.pid,\n/);
+    expect(cleanupDeps()).toMatch(
+      /\n {4}conversationClosed: \(sessionId\) =>\n {6}conversations\?\.service\.whenClosed\(sessionId\) \?\? Promise\.resolve\(\),\n/,
+    );
+    const from = ipc.indexOf('new SessionRemover({');
+    const remover = ipc.slice(from, ipc.indexOf('\n  });', from));
+    expect(remover).toMatch(
+      /\n {4}closeConversation: async \(sessionId\) => \{\n {6}await conversations\?\.service\.close\(sessionId\);\n/,
+    );
+  });
+
   it("rebuilds a run's own checkout from its run's record, keeping the lock, for the run's Retry too", () => {
     const from = ipc.indexOf('new WorktreeRebuilder({');
     const rebuilder = ipc.slice(from, ipc.indexOf('\n  });', from));

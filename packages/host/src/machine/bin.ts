@@ -2,7 +2,7 @@
 /**
  * The machine host's wiring, where the core and the machine program meet:
  *
- *   consola-machine-host --state-dir <dir> [--socket <path>] [--end-with-stdin]
+ *   consola-machine-host --state-dir <dir> [--socket <path>] [--worktrees-dir <dir>] [--end-with-stdin]
  *
  * It makes the state folder ready and locks it (`prepareStateFolder`: `0700`, its record and
  * settings `0600`, a fresh settings file with t3's update checks off, a second host on it refused),
@@ -12,8 +12,11 @@
  * and serves until SIGTERM or SIGINT, which close every session, then the composition; the
  * process then exits 0. With `--end-with-stdin` it also stops so once its stdin ends: desktop main
  * hands it a pipe it never writes, which closes when main's process ends however it ends, so a
- * Consola that crashed leaves no host holding the state folder. Every log and every error goes to
- * stderr.
+ * Consola that crashed leaves no host holding the state folder. With `--worktrees-dir` (desktop
+ * main's managed worktrees folder) it makes a conversation's own worktree there, directly
+ * (`runtime/worktrees.ts`): its first message may ask for one, its agent gets the worktree tools,
+ * and main reads them (`GET /machine/worktrees`); without it, none of that. Every log and every
+ * error goes to stderr.
  */
 import { join, resolve } from 'node:path';
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime';
@@ -26,15 +29,25 @@ import * as Schema from 'effect/Schema';
 import { layerComposition } from '../runtime/orchestration.ts';
 import type { CompositionOptions } from '../runtime/orchestration.ts';
 import type * as Scope from 'effect/Scope';
+import { ThreadId } from '@consola/conversation';
 import { consolaToolServer, makeConsolaMcp, SESSION_CAPABILITIES } from '../runtime/consolaMcp.ts';
+import type { ExtraTools } from '../runtime/consolaMcp.ts';
+import { conversationFolder } from '../runtime/worktrees.ts';
+import type { WorktreeSession } from '../runtime/worktrees.ts';
+import { toolError } from '../core/mcpProtocol.ts';
+import { WORKTREE_TOOLS } from '../core/worktrees.ts';
 import { listenMachineHost } from './adapters/machineServer.ts';
 import { listenMachineMcp } from './adapters/mcpListener.ts';
 import { prepareStateFolder } from './adapters/stateFolder.ts';
 import { machineComposition, makeMachineSessions } from './runtime/machineSessions.ts';
-import type { MachineSessions, MachineStartFailed } from './runtime/machineSessions.ts';
+import type {
+  MachineSessions,
+  MachineSessionsOptions,
+  MachineStartFailed,
+} from './runtime/machineSessions.ts';
 
 export const MACHINE_USAGE =
-  'usage: consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/host.sock>] [--end-with-stdin]';
+  'usage: consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/host.sock>] [--worktrees-dir <dir>] [--end-with-stdin]';
 
 export class MachineUsageError extends Schema.TaggedError<MachineUsageError>()(
   'MachineUsageError',
@@ -50,6 +63,8 @@ export type MachineArgs = {
   readonly socketPath: string;
   /** Stop, as on SIGTERM, once stdin ends (`--end-with-stdin`). */
   readonly endWithStdin: boolean;
+  /** Where conversations' own worktrees are made (`--worktrees-dir`), or null for none. */
+  readonly worktreesDir: string | null;
 };
 
 /** The flag that stops the host once its stdin ends: main's pipe, closed as main's process ends. */
@@ -71,7 +86,7 @@ export const parseMachineArgs = (
         continue;
       }
       const value = argv[index + 1];
-      if (flag !== '--state-dir' && flag !== '--socket') {
+      if (flag !== '--state-dir' && flag !== '--socket' && flag !== '--worktrees-dir') {
         return yield* new MachineUsageError({ reason: `Unknown argument ${flag}.` });
       }
       if (value === undefined || value === '') {
@@ -84,11 +99,13 @@ export const parseMachineArgs = (
       return yield* new MachineUsageError({ reason: '--state-dir is required.' });
     }
     const socket = values.get('--socket');
+    const worktreesDir = values.get('--worktrees-dir');
     return {
       stateDir: resolve(stateDir),
       socketPath:
         socket === undefined ? join(resolve(stateDir), 'socket', 'host.sock') : resolve(socket),
       endWithStdin,
+      worktreesDir: worktreesDir === undefined ? null : resolve(worktreesDir),
     };
   });
 
@@ -108,6 +125,7 @@ export const machineCommand = (
   argv: readonly string[],
   sessionsFor: (
     options: CompositionOptions,
+    machine: MachineSessionsOptions,
   ) => Effect.Effect<MachineSessions, MachineStartFailed, Scope.Scope>,
   options?: MachineOptions,
 ) =>
@@ -117,6 +135,31 @@ export const machineCommand = (
       yield* prepareStateFolder(args.stateDir);
       const composition = machineComposition(args.stateDir);
       let sessions: MachineSessions | undefined;
+      // A session's own thread, as the worktree tools read it: a side chat's or an agent's thread
+      // is no session's.
+      const sessionOf = (threadId: ThreadId): WorktreeSession | undefined => {
+        const session = sessions?.get(threadId);
+        return session === undefined
+          ? undefined
+          : {
+              threadId: ThreadId.make(session.sessionId),
+              projectRoot: session.cwd,
+              handle: session.handle,
+            };
+      };
+      // The worktree tools, where the host makes worktrees (`--worktrees-dir`).
+      const worktreeTools: ExtraTools | undefined =
+        args.worktreesDir === null
+          ? undefined
+          : {
+              tools: WORKTREE_TOOLS,
+              callTool: (caller, name, toolArgs) => {
+                const host = sessions?.worktrees;
+                return host === undefined || host === null
+                  ? Effect.succeed(toolError('This host makes no worktrees.'))
+                  : host.tools(sessionOf).callTool(caller, name, toolArgs);
+              },
+            };
       let mcpLayer: CompositionOptions['mcp'];
       if (options?.consolaApps ?? true) {
         // Listening before any session opens: every credential waits for the port.
@@ -124,8 +167,13 @@ export const machineCommand = (
         const listening = yield* listenMachineMcp(
           consolaToolServer({
             mcp,
-            // The thread is the session's (its id the session's): its checkout is its folder.
-            folderOf: (threadId) => sessions?.get(threadId)?.cwd ?? null,
+            // The thread is the session's (its id the session's): its checkout is the folder its
+            // conversation works in, its own worktree where it has one.
+            folderOf: (threadId) => {
+              const session = sessions?.get(threadId);
+              return session === undefined ? null : conversationFolder(session);
+            },
+            extra: worktreeTools,
           }),
         );
         yield* mcp.setPort(listening.port);
@@ -133,6 +181,7 @@ export const machineCommand = (
       }
       sessions = yield* sessionsFor(
         mcpLayer === undefined ? composition : { ...composition, mcp: mcpLayer },
+        args.worktreesDir === null ? {} : { worktreesDir: args.worktreesDir },
       );
       yield* listenMachineHost({ socketPath: args.socketPath, sessions });
       yield* Effect.sync(() => process.stdout.write(readyLine(args.socketPath)));
@@ -231,6 +280,8 @@ export const runMachineProcess = <E>(program: Effect.Effect<void, E>): void => {
 /** The machine host's process for `argv`, on the production composition. */
 export const main = (argv: readonly string[]): void => {
   runMachineProcess(
-    machineCommand(argv, (options) => makeMachineSessions(layerComposition(options))),
+    machineCommand(argv, (options, machine) =>
+      makeMachineSessions(layerComposition(options), machine),
+    ),
   );
 };

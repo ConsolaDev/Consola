@@ -224,6 +224,20 @@ describe('steps next to each other', () => {
 });
 
 describe('a turn under way', () => {
+  it('says nothing of its own while it waits on a worktree the setup card says', () => {
+    const asked = prompt('ask', 'Fix it.');
+    const preparing = { ...run(RUN_1, 'preparing'), startedAt: null };
+    const thread = threadOf([asked], [preparing]);
+    expect(read(thread, { hideWorktreeSetup: true })).toEqual(['ask']);
+    // Without the card, as before; and once the run started, the card is gone.
+    expect(read(thread)).toEqual(['ask', 'Working', 'Thinking']);
+    expect(read(threadOf([asked], running), { hideWorktreeSetup: true })).toEqual([
+      'ask',
+      'Working',
+      'Thinking',
+    ]);
+  });
+
   it('says how long it works, and the step it is on', () => {
     const items = [
       prompt('ask', 'Fix it.'),

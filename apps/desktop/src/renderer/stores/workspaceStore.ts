@@ -41,9 +41,11 @@ interface WorkspaceState {
     checkout?: SessionCheckout,
   ) => Promise<Session | undefined>;
   updateSession: (workspaceId: string, sessionId: string, updates: SessionUpdates) => Promise<void>;
+  /** `removeWorktree`: the person's answer to the delete preview's choice, when it offered one. */
   deleteSession: (
     workspaceId: string,
     sessionId: string,
+    options?: { removeWorktree?: boolean },
   ) => Promise<SessionDeleteOutcome | undefined>;
   getSession: (workspaceId: string, sessionId: string) => Session | undefined;
   getWorkspaceSessions: (workspaceId: string) => Session[];
@@ -101,7 +103,8 @@ export const useWorkspaceStore = create<WorkspaceState>()((_set, get) => ({
   updateSession: (workspaceId, sessionId, updates) =>
     workspaceBridge.updateSession(workspaceId, sessionId, updates),
 
-  deleteSession: (workspaceId, sessionId) => workspaceBridge.deleteSession(workspaceId, sessionId),
+  deleteSession: (workspaceId, sessionId, options) =>
+    workspaceBridge.deleteSession(workspaceId, sessionId, options),
 
   getSession: (workspaceId, sessionId) =>
     get()

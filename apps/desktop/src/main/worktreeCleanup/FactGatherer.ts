@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { gitFolderProblem } from '@consola/automation-engine';
 import type { TerminalStatus } from '../../shared/terminalStatus';
 import type { Session, Workspace } from '../../shared/workspace';
-import type { WorktreeCleanupRules } from '../../shared/worktreeCleanup';
+import type { Blocker, WorktreeCleanupRules } from '../../shared/worktreeCleanup';
 import type { PullRequestState } from '../providers/pullRequests';
 import type { WorktreeInspection, WorktreeService } from '../WorktreeService';
 import type { PathLock } from './PathLock';
@@ -51,6 +51,11 @@ export interface FactSources {
   status(instanceId: string): TerminalStatus;
   /** Whether any window is showing the session, focused or not. */
   isShown(instanceId: string): boolean;
+  /**
+   * Whether the session is a conversation main has open on the machine host: now, or when the host
+   * last ended, until its window opens it again (`ConversationService.isOpenOnHost`).
+   */
+  isOpenOnHost?(session: Session): boolean;
   /** Sessions an open or pending automation run holds. */
   heldSessionIds(): ReadonlySet<string>;
   /**
@@ -82,6 +87,8 @@ export interface FactSources {
   processes: Pick<ProcessCwdIndex, 'snapshot'>;
   lock: Pick<PathLock, 'recentlyPrepared'>;
   rules?: RuleSources;
+  /** The machine host's process id, while it runs: every conversation's CLI is its descendant. */
+  hostPid?(): number | undefined;
 }
 
 /** A pull request a caller already resolved for a session. */
@@ -112,6 +119,20 @@ export interface GatherOptions {
    * own CLI and shell are expected to be there.
    */
   countOwnProcesses?: boolean;
+  /**
+   * Excuse the machine host's processes, with every descendant: a deleted conversation's CLI,
+   * which the delete closes on the host before the folder is checked again with nothing excused
+   * (`exitWaitMs`). Only a delete of a conversation sets it.
+   */
+  excuseHost?: boolean;
+  /** How long the executor waits for stopped sessions' processes to leave the folder. */
+  exitWaitMs?: number;
+  /**
+   * Asked by the executor under the folder's lock, right before it stops anything: whether
+   * something main's records do not show holds the tree (the machine host's threads), given the
+   * sessions on it now. A blocker keeps it.
+   */
+  claim?(tree: string, users: readonly Session[]): Promise<Blocker | null>;
 }
 
 export interface Gathered {
@@ -227,6 +248,9 @@ export class FactGatherer {
     const own = options.countOwnProcesses
       ? { agents: new Set<number>(), shells: new Set<number>() }
       : this.sources.ownProcessIds(users.map((user) => user.session));
+    const hostPid =
+      options.excuseHost && !options.countOwnProcesses ? this.sources.hostPid?.() : undefined;
+    if (hostPid !== undefined) own.agents = new Set([...own.agents, hostPid]);
     // A clone has no lock of `git worktree lock`'s kind: nothing to read there.
     disk.locked = runOwned
       ? false
@@ -357,6 +381,7 @@ export class FactGatherer {
       lastActiveAt: this.sources.lastActiveAt(session),
       optedOut: session.autoRemoveWorktree === 'never',
     };
+    if (this.sources.isOpenOnHost?.(session) === true) facts.openOnHost = true;
     const resolved = options.pullRequests?.get(session.id);
     if (resolved) facts.pullRequest = resolved.fact;
     const rules = this.sources.rules;

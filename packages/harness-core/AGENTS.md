@@ -116,6 +116,25 @@ reach into a member here, or into one of the server's services this package
 declares (`ProviderInstallationGate`, `ProviderProcesses`), never into an
 import of the server.
 
+### Where a turn runs
+
+`ProviderAdapterV2RuntimePolicy` (`src/server/ProviderAdapter.ts`) carries
+the folder a turn runs in (`cwd`) and, when that is a worktree of the
+project rather than its root, the project's root beside it (`projectRoot`,
+which the orchestration's `RuntimePolicy` sets from the thread's
+`worktreePath`). The person trusts the root, not the worktree, whose branch
+may hold commits they never saw, so an adapter whose CLI can load a
+project's configuration (settings, hooks, MCP servers) from another folder
+than `cwd` loads it from `projectRoot`: Claude's adapter passes it as the
+SDK's `projectConfigRoot` (`packages/harness-claude/AGENTS.md`). A turn in
+the root names none.
+
+`ClaudeSettings` (`src/settings.ts`) holds two hidden fields a host sets on an
+instance, never shown in the settings form: `settingSources` (which of Claude
+Code's setting sources a session loads) and `disallowedTools` (Claude Code
+tools its sessions never offer; the machine host turns off `EnterWorktree` and
+`ExitWorktree`).
+
 ## Where each file came from
 
 Names, tags and schemas are t3's, unchanged but where listed here. t3's names in it are Consola's: identifiers and constants (`CONSOLA_MCP_TOOLS`, `CONSOLA_ORCHESTRATION_INSTRUCTIONS`, …), file names (`shared/consolaMcpToolPresentation.ts`), environment variables, messages and the instructions an agent is given. What keeps t3's name keeps it for a reason (root `AGENTS.md`, "The packages forked out of t3code"): above all the MCP server t3's adapters give an agent (`t3-code`) and its tools (`t3_thread_send`, …), which models are taught and records hold. So do the credential owner `"t3"` on the wire (`credentialOwner`, which a client of t3's reads) and the variables t3's copied packages once read in the same process (`T3CODE_FEATURE_FLAGS`, `T3CODE_TELEMETRY_ENABLED`, `T3CODE_RELEASE_BASE_URL`), whose renaming is left for later.

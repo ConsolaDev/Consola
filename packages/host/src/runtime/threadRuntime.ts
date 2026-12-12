@@ -18,12 +18,18 @@ import type {
   OrchestrationV2ThreadShell,
   OrchestrationV2TurnItem,
   ProviderInstanceId,
+  RunId,
   RuntimeMode,
   TurnItemId,
 } from '@consola/conversation';
 import type { AttachmentReadChunk } from '@consola/conversation/attachmentRead';
 import type { SessionSideChat } from '@consola/conversation/sideChats';
 import type { TurnItemImage, TurnItemImageChunk } from '@consola/conversation/turnItemImage';
+import type {
+  WorktreeSetupAction,
+  WorktreeSetupActionResult,
+  WorktreeSetupSnapshot,
+} from '@consola/conversation/worktrees';
 import type { AnyProviderDriver } from '@consola/harness-core/server/driver';
 import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
@@ -150,7 +156,9 @@ export type ThreadHandle = {
    * not a person's (`decideQueuedRun`, `QueuedRunRefused`), one sent into a turn that is not the
    * one under way (`NotTheTurnUnderWay`), a change of the access mode that would end a turn
    * under way (`decideRuntimeModeChange`, `RuntimeModeChangeRefused`), one that names a provider
-   * instance other than the thread's own (`otherInstanceNamed`, `InstanceRefused`), and every
+   * instance other than the thread's own (`otherInstanceNamed`, `InstanceRefused`), a message
+   * that defers its start for a worktree (`defer_start`) anywhere but where the program makes
+   * worktrees and its check lets it run (`OpenPolicy.worktrees`, `WorkspaceStartRefused`), and every
    * command once the session is closed (`SessionClosed`). Each check that reads a thread reads
    * the thread the command names. Answers t3's dispatch result: the sequence the command's events
    * were stored at (a command id already accepted is not run again, and answers its first
@@ -169,6 +177,7 @@ export type ThreadHandle = {
     | TurnWaitsOnPerson
     | RuntimeModeChangeRefused
     | InstanceRefused
+    | WorkspaceStartRefused
     | SessionClosed
     | AttachmentRefused
     | ThreadRuntimeError
@@ -291,6 +300,13 @@ export type ThreadHandle = {
    * a session that offers none (one a program added threads to, as for side chats).
    */
   readonly subagents: SubagentThreads | null;
+  /**
+   * The session's own worktree setup (`@consola/conversation/worktrees`): the preparation of the
+   * worktree its first message asked for, as its stages go, and the setup card's actions. Null for
+   * a session whose program makes no worktrees (the session host, a machine host started with no
+   * worktrees folder).
+   */
+  readonly worktrees: SessionWorktrees | null;
 };
 
 /** What a client reads of one thread's items on demand, as the handle answers it for its own. */
@@ -307,6 +323,53 @@ export type ReadableThreads = {
   readable(threadId: ThreadId): Effect.Effect<ReadableThread | undefined, ThreadRuntimeError>;
   /** The reads of one of them's items, or undefined for any other id. */
   items(threadId: ThreadId): Effect.Effect<ThreadItems | undefined, ThreadRuntimeError>;
+};
+
+/**
+ * What a program that makes worktrees for its conversations hands each session it opens
+ * (`OpenPolicy.worktrees`): the check a message that defers its start for a worktree passes, and
+ * the setup's progress and actions for a thread (the machine host's `runtime/worktrees.ts`).
+ */
+export interface OpenWorktrees {
+  /**
+   * Whether a `message.dispatch` with `dispatchMode.type` `defer_start` may run: `'run'`, or why
+   * not, in words (`decideWorkspaceStart`, and what the folders say on disk).
+   */
+  readonly check: (input: {
+    /** The thread the message is for. */
+    readonly threadId: ThreadId;
+    /** Whether that is the session's own thread, not a side chat. */
+    readonly ownThread: boolean;
+    /** The session's folder: its project's root. */
+    readonly projectRoot: string;
+    readonly command: Extract<OrchestrationV2Command, { readonly type: 'message.dispatch' }>;
+    /** The thread, read now. */
+    readonly projection: OrchestrationV2ThreadProjection;
+  }) => Effect.Effect<'run' | string>;
+  /** The thread's setup now, then each change, or null while there is none. */
+  readonly setup: (threadId: ThreadId) => Stream.Stream<WorktreeSetupSnapshot | null>;
+  /**
+   * A Stop (`run.interrupt`) of a run that waits on its worktree: the preparation is stopped and
+   * the run failed in words (`'stopped'`), so the setup card can retry it or go on in the
+   * session's folder, where an interrupted run that never started would hold every later message
+   * with nothing to retry; `'not-preparing'` leaves the Stop to the orchestration.
+   */
+  readonly stop: (input: {
+    readonly threadId: ThreadId;
+    readonly runId: RunId;
+  }) => Effect.Effect<'stopped' | 'not-preparing'>;
+  /** A setup card's action for the thread, answered at once. */
+  readonly act: (input: {
+    readonly threadId: ThreadId;
+    readonly projectRoot: string;
+    readonly action: WorktreeSetupAction;
+  }) => Effect.Effect<WorktreeSetupActionResult>;
+}
+
+/** The session's own thread's worktree setup (`ThreadHandle.worktrees`). */
+export type SessionWorktrees = {
+  readonly setup: Stream.Stream<WorktreeSetupSnapshot | null>;
+  readonly act: (action: WorktreeSetupAction) => Effect.Effect<WorktreeSetupActionResult>;
 };
 
 /**
@@ -611,6 +674,23 @@ export class InstanceRefused extends Schema.TaggedError<InstanceRefused>()('Inst
 }
 
 /**
+ * A message that defers its start for a worktree (`defer_start`) where it may not: a program that
+ * makes no worktrees (`OpenPolicy.worktrees` absent), or one whose check refused it, in words.
+ * Nothing would prepare such a run, which would wait in `preparing` for good.
+ */
+export class WorkspaceStartRefused extends Schema.TaggedError<WorkspaceStartRefused>()(
+  'WorkspaceStartRefused',
+  { commandType: Schema.String, reason: Schema.String },
+) {
+  override get message(): string {
+    return this.reason;
+  }
+}
+
+/** What a host that makes no worktrees says of a message that asks for one. */
+export const MAKES_NO_WORKTREES = 'This host makes no worktrees for its conversations.';
+
+/**
  * A client's command named an attachment this host did not store for its thread
  * (`AttachmentUploads.resolve`): one never uploaded here, one another thread's, or one that went
  * unsent long enough to be dropped.
@@ -751,6 +831,12 @@ export interface OpenPolicy {
    * session host, whose does not.
    */
   readonly running: 'machine' | 'none';
+  /**
+   * What the program does for a conversation's own worktree (`OpenWorktrees`): the machine host's,
+   * started with a worktrees folder. Absent, a message that defers its start for a worktree is
+   * refused (`WorkspaceStartRefused`) and the handle offers no setup (`worktrees` null).
+   */
+  readonly worktrees?: OpenWorktrees | undefined;
   /** For tests: the stream that keeps the snapshot current ends after this many stored events. */
   readonly endEventsAfter?: number;
 }
@@ -937,6 +1023,19 @@ const followSideChats = Effect.fn('ThreadRuntime.followSideChats')(function* (
 });
 
 const byId = (chat: SessionSideChat): string => chat.threadId;
+
+/** The session's own thread's worktree setup, where its program makes worktrees. */
+const sessionWorktrees = (
+  worktrees: OpenWorktrees | undefined,
+  threadId: ThreadId,
+  projectRoot: string,
+): SessionWorktrees | null =>
+  worktrees === undefined
+    ? null
+    : {
+        setup: worktrees.setup(threadId),
+        act: (action) => worktrees.act({ threadId, projectRoot, action }),
+      };
 
 /** Whether the item names the image its tool opened by its whole path, not by one in a folder. */
 const opensByWholePath = (item: OrchestrationV2TurnItem): boolean => {
@@ -1208,6 +1307,10 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
   const closed = yield* Deferred.make<void>();
   let isClosed = false;
   const dispatching = yield* Semaphore.make(DISPATCH_PERMITS);
+  // A message that defers its start for a worktree holds its check and its dispatch together, and
+  // every other message to the session's thread waits for it: no message lands between the check
+  // that read the thread as empty and the dispatch that relied on it.
+  const deferredStarts = yield* Semaphore.make(1);
   const closeSession = Effect.gen(function* () {
     isClosed = true;
     yield* Deferred.succeed(closed, undefined);
@@ -1340,6 +1443,19 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
               return yield* new RuntimeModeChangeRefused({ commandType: command.type });
             }
           }
+          // A Stop of the session's run that waits on its worktree stops the preparation instead,
+          // and fails the run in words (`OpenWorktrees.stop`).
+          if (
+            command.type === 'run.interrupt' &&
+            target === threadId &&
+            policy.worktrees !== undefined
+          ) {
+            const stopped = yield* policy.worktrees.stop({ threadId, runId: command.runId });
+            if (stopped === 'stopped') {
+              yield* refresh.pipe(Effect.mapError(failed('dispatch')), toStderr);
+              return { sequence: current.snapshotSequence };
+            }
+          }
           // A message never joins a turn that waits on the person: it queues behind it instead.
           let running = command;
           if (command.type === 'message.dispatch' && mayJoinTurn(command)) {
@@ -1353,9 +1469,47 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
           }
           // The attachments it names are held from the moment they are resolved, and kept once
           // the orchestration has (or may have) taken the command (`dispatchWithStoredAttachments`).
-          const dispatched = yield* dispatchWithStoredAttachments(attachments, running, (stored) =>
+          const dispatchStored = dispatchWithStoredAttachments(attachments, running, (stored) =>
             orchestrator.dispatch(stored).pipe(Effect.mapError(failed('dispatch')), toStderr),
           );
+          const deferredStart =
+            command.type === 'message.dispatch' && command.dispatchMode.type === 'defer_start'
+              ? command
+              : undefined;
+          const dispatched =
+            deferredStart === undefined
+              ? command.type === 'message.dispatch' && target === threadId
+                ? yield* deferredStarts.withPermits(1)(dispatchStored)
+                : yield* dispatchStored
+              : yield* deferredStarts.withPermits(1)(
+                  Effect.gen(function* () {
+                    const worktrees = policy.worktrees;
+                    if (worktrees === undefined) {
+                      return yield* new WorkspaceStartRefused({
+                        commandType: command.type,
+                        reason: MAKES_NO_WORKTREES,
+                      });
+                    }
+                    // Read now, not from `snapshot()`, which may not hold a message just sent.
+                    const { projection } = yield* orchestrator
+                      .getThreadSnapshot(target)
+                      .pipe(Effect.mapError(failed('dispatch')));
+                    const decision = yield* worktrees.check({
+                      threadId: target,
+                      ownThread: target === threadId,
+                      projectRoot: spec.cwd,
+                      command: deferredStart,
+                      projection,
+                    });
+                    if (decision !== 'run') {
+                      return yield* new WorkspaceStartRefused({
+                        commandType: command.type,
+                        reason: decision,
+                      });
+                    }
+                    return yield* dispatchStored;
+                  }),
+                );
           if (!dispatched.ok) {
             return yield* new AttachmentRefused({
               commandType: command.type,
@@ -1418,6 +1572,7 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
     sideChats,
     subagents,
     running,
+    worktrees: sessionWorktrees(policy.worktrees, threadId, spec.cwd),
   };
   const opened: OpenedSession<A> = { handle, added };
   return opened;

@@ -324,7 +324,10 @@ export const makeClaudeTextGeneration = Effect.fn('makeClaudeTextGeneration')(fu
     ) {
       const streamJson = withImages && imageStdin !== undefined;
       const stdin = streamJson ? imageStdin : prompt;
-      const managedMcpConfig = yield* hasClaudeManagedMcpConfig();
+      // With the services it was made with: an operation needs none of its caller's.
+      const managedMcpConfig = yield* hasClaudeManagedMcpConfig().pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+      );
       const spawnCommand = yield* resolveSpawnCommand(
         claudeSettings.binaryPath || 'claude',
         [

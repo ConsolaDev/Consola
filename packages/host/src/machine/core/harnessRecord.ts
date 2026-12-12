@@ -38,12 +38,22 @@ type MachineHarness = {
   readonly folderGate: FolderGate;
   /** With `folderGate: 'host'`: what an instance that loads nothing from its folder adds. */
   readonly withoutFolder?: Readonly<Record<string, unknown>>;
+  /** The CLI's tools every instance turns off, whatever it takes of its folder. */
+  readonly disallowedTools?: readonly string[];
   /**
    * With `folderGate: 'cli'`: the first CLI version whose own gate was seen to keep an untrusted
    * folder out. An older one opens only in a folder its record trusts (`decideCliGate`).
    */
   readonly cliGateSince?: string;
 };
+
+/**
+ * Claude Code's tools a conversation never offers: its own worktree tools, which move the CLI's
+ * process into a folder nothing follows. A conversation moves to a worktree only through the
+ * machine host's own tool (`consola_worktree_handoff`), which binds its thread to the folder, so
+ * every view follows it and the folder is one main can clean up.
+ */
+export const CLAUDE_DISALLOWED_TOOLS: readonly string[] = ['EnterWorktree', 'ExitWorktree'];
 
 /** The desktop's drivers the machine host runs. */
 export const MACHINE_HARNESSES: Readonly<Record<string, MachineHarness>> = {
@@ -54,6 +64,7 @@ export const MACHINE_HARNESSES: Readonly<Record<string, MachineHarness>> = {
     driver: 'claudeAgent',
     folderGate: 'host',
     withoutFolder: { settingSources: ['user'] },
+    disallowedTools: CLAUDE_DISALLOWED_TOOLS,
   },
   // `codex app-server` keeps an untrusted folder's `.codex` layer out itself (seen with codex-cli
   // 0.172.0, CON-234); an older Codex may not, so it opens only where its record trusts the folder.
@@ -163,6 +174,12 @@ export function harnessInstanceOf(
   if (!Schema.is(ProviderInstanceId)(instanceId)) {
     return { refused: `Harness ${record.id}'s id is too long for an instance id.` };
   }
+  const onRecord = {
+    binaryPath: record.binaryPath ?? '',
+    homePath: record.configDir ?? '',
+    launchArgs: launchArgsOf(record.extraArgs),
+  };
+  const settings = folderSettings === 'none' ? { ...onRecord, ...known.withoutFolder } : onRecord;
   return {
     harness: known.harness,
     instanceId: ProviderInstanceId.make(instanceId),
@@ -171,12 +188,11 @@ export function harnessInstanceOf(
       driver: ProviderDriverKind.make(known.driver),
       displayName: record.id,
       enabled: true,
-      config: {
-        binaryPath: record.binaryPath ?? '',
-        homePath: record.configDir ?? '',
-        launchArgs: launchArgsOf(record.extraArgs),
-        ...(folderSettings === 'none' ? known.withoutFolder : {}),
-      },
+      // Each instance its own copy of the list, so no two share one.
+      config:
+        known.disallowedTools === undefined
+          ? settings
+          : { ...settings, disallowedTools: [...known.disallowedTools] },
     },
   };
 }

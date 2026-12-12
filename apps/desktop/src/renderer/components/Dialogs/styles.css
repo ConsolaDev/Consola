@@ -515,6 +515,22 @@
   color: var(--color-text-tertiary);
 }
 
+/* A choice the person makes before confirming, under the description. */
+.dialog-checkbox {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: calc(-1 * var(--space-2)) 0 var(--space-4);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.dialog-checkbox > input {
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+
 /* Dialog inline error */
 .dialog-error {
   font-size: var(--font-size-xs);

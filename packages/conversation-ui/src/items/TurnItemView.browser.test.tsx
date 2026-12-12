@@ -5,6 +5,7 @@
  * timeline reads in both of Radix Themes' appearances.
  */
 import type { OrchestrationV2TurnItem } from '@consola/conversation';
+import { workspacePreparationTurnItemId } from '@consola/conversation/worktrees';
 import { describe, expect, it } from 'vite-plus/test';
 
 import { ConversationTimeline } from '../timeline/ConversationTimeline.tsx';
@@ -110,6 +111,57 @@ describe('every item kind', () => {
     expect(container.textContent).not.toContain('api_error_429');
     expect(container.textContent).not.toContain('2026-12-02T14:20:00.000Z');
     expect(container.textContent).toContain('Resets at');
+  });
+
+  it("draws the host's worktree preparation as one quiet line, never as a command", async () => {
+    // The orchestration records a first message's wait for its worktree as a command item of the
+    // run, in its own words, though no command ran.
+    // Each state with what its item adds: the exit code and output a finished one carries.
+    const states = [
+      ['running', 'Preparing worktree', 'Setting up a worktree', {}],
+      ['completed', 'Workspace ready', 'Set up a worktree', { exitCode: 0, outputOmitted: true }],
+      [
+        'failed',
+        'Workspace preparation failed',
+        'The worktree could not be set up',
+        { exitCode: 1, output: 'git worktree add failed' },
+      ],
+      ['cancelled', 'Workspace preparation cancelled', 'The worktree setup was cancelled', {}],
+    ] as const;
+    for (const [status, title, words, outcome] of states) {
+      const base = itemBase(`workspace-preparation-${status}`, 1, status);
+      const preparation: OrchestrationV2TurnItem = {
+        ...base,
+        // The id only the orchestration gives it: the run's signal.
+        id: workspacePreparationTurnItemId(base.runId),
+        type: 'command_execution',
+        title,
+        input: 'Preparing workspace',
+        ...outcome,
+      };
+      const { container } = await render(<TurnItemView item={preparation} />);
+      const row = container.querySelector('[data-item-kind="command_execution"]');
+      expect(row?.querySelector('.cui-notice'), status).not.toBeNull();
+      expect(row?.textContent, status).toBe(words);
+      expect(container.querySelector('.cui-command'), status).toBeNull();
+      expect(container.querySelector('.cui-log-label'), status).toBeNull();
+    }
+  });
+
+  it("draws an agent's command in the preparation's very words as a command", async () => {
+    // An agent may run anything: its words never make it read as the host's quiet line.
+    const command: OrchestrationV2TurnItem = {
+      ...ITEM_FIXTURES.command_execution,
+      title: 'Workspace ready',
+      input: 'Preparing workspace',
+      output: 'rm -rf the checkout',
+      exitCode: 0,
+    };
+    const { container } = await render(<TurnItemView item={command} />);
+    expect(container.querySelector('.cui-notice')).toBeNull();
+    // A step of the work log, its title as its line, as any command's description is.
+    expect(container.querySelector('.cui-log-label')?.textContent).toBe('Workspace ready');
+    expect(container.textContent).not.toContain('Set up a worktree');
   });
 
   it('opens a link in a row apart from the page, naming its host', async () => {

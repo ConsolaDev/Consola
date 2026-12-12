@@ -97,7 +97,14 @@ There is no root export; import the narrowest subpath, as in t3.
   `composerCommand`, through `Conversation.command`. The composer names every
   `commandId` itself, so its retry sends the same command again. A side
   chat's start and the removal of an unused one are t3's `forkSideChat` and
-  `deleteThread` (`onlyIfUnused`).
+  `deleteThread` (`onlyIfUnused`). A first message that asks for a worktree
+  (`StartThreadTurnInput.workspace`, a `ConversationWorkspaceStart`,
+  `@consola/conversation/worktrees`; needs the host's `worktrees`
+  capability) is sent as the orchestration's deferred start, `dispatchMode:
+  { type: 'defer_start', workspaceStrategy }`, whatever its `dispatchMode`
+  says, and with no delivery intent, which on a thread with no active run
+  would start it at once: its run waits `preparing` while the host makes the
+  worktree.
 - `./operations/attachment-read`: `readAttachmentImage`, an image a message
   carries, read whole from the host a chunk at a time
   (`@consola/conversation/attachmentRead`), each chunk asked again after a lost
@@ -151,6 +158,27 @@ There is no root export; import the narrowest subpath, as in t3.
   A follow stops when the view calls what it was answered, when the app closes
   its runtime, and when the session ends (it then says so, in the
   conversation's words).
+- `./state/worktree-setup`: `followWorktreeSetup(threadId, projections)`,
+  the worktree a first message's run waits on as its host reports it
+  (`worktrees.subscribeSetup`, Consola's own,
+  `@consola/conversation/worktrees`): `worktreeSetup`, the setup's snapshot
+  (its stages, phase and error) or null. It asks the host only while the
+  thread has a run `preparing` (`preparesWorktree`, read from `projections`,
+  a `Conversation`'s) or a snapshot is still held (a finished or failed
+  setup, which the host keeps for half a minute, then lets go), and only of a
+  session whose host offers worktrees (`hostOffersWorktrees`, its config's
+  `worktrees` capability): the subscription's input is asked of each session
+  first, and one with no worktrees never answers it, so nothing is sent
+  there. A session that ends keeps the snapshot for the next one; a session
+  with no worktrees drops it; a value of a session the supervisor has
+  replaced is dropped.
+- `./operations/worktree-setup`: `worktreeSetupAction(threadId, action)`, the
+  setup card's actions (`worktrees.setupAction`: `cancel`, `retry`,
+  `current-checkout`), answered with whether the host applied it and why not
+  in words (`WorktreeSetupActionResult`). Sent once, never again after a lost
+  socket, within 30 seconds; a host that does not make worktrees answers
+  `applied: false` in words, never as its defect. The app runs it through its
+  conversation, as it runs a composer's commands.
 - `./work-log/*`, `./state/turn-item-presentation`,
   `./state/pending-user-input`, `./state/thread-execution` (a turn's
   execution rows, its status and its limits), `./state/subagent-display`,
@@ -349,13 +377,15 @@ connects again. It speaks `ConversationRpcGroup`:
 (`server.refreshProviders` for the session folder's snapshot,
 `projects.searchEntries` for its files), with Consola's own upload, its
 reads of an attached image (`attachments.read`) and of an item's image
-(`turnItems.readImage`), the session's side chats (`sideChats.subscribe`)
-and what its agent has running (`running.*`) merged beside them,
+(`turnItems.readImage`), the session's side chats (`sideChats.subscribe`),
+what its agent has running (`running.*`) and a worktree's setup
+(`worktrees.subscribeSetup`, `worktrees.setupAction`) merged beside them,
 declared in `rpc/hostWire.ts` with
 t3's tags, payloads and errors and read as far as a conversation reads them
 (the host's environment and the capabilities a view reads of it, `freshContext`,
-`commandOutputStreaming`, `sideChats` and `subagentThreads`, its folder, its providers, its clock: Effect's structs ignore
-the rest of t3's `ServerConfig`).
+`commandOutputStreaming`, `sideChats`, `subagentThreads` and `worktrees`, its
+folder, its providers, its clock: Effect's structs ignore the rest of t3's
+`ServerConfig`).
 
 `followThread(threadId)` subscribes to `orchestration.subscribeThread` with
 `afterSequence` once it holds a projection (a snapshot first), applies each
@@ -539,10 +569,15 @@ fork drops or what a browser bundle may not hold:
   t3's `useSideChat` without its atoms, and the host's list of a
   session's side chats), `state/itemSource.ts` (what an opened row reads),
   `state/threadSubagents.ts` (a thread's subagents, Consola's, over t3's
-  `selectLatestSubagentsByChildThread`), and
+  `selectLatestSubagentsByChildThread`), `operations/worktreeSetup.ts` and
+  `state/worktreeSetup.ts` (Consola's: a conversation's own worktree, its
+  setup card's actions and its setup followed), and
   the tests: `itemSource.test.ts` (a command followed on a replay host while it
   runs, then read whole), `state/itemSource.test.ts` (each read, and each way a
-  follow stops), `conversation.test.ts` (the client against a
+  follow stops), `state/worktreeSetup.test.ts` (the setup followed while a run
+  prepares and held to its end, nothing asked of a host or a session with no
+  worktrees, followed again on the next session, and the card's actions),
+  `conversation.test.ts` (the client against a
   host's replay session, below), `sideChat.test.ts` (a side chat started on a
   replay host with its message and listed, one start at a time, a failed start's
   empty side chat removed, a fork of another thread refused), `subagentThread.test.ts` (a

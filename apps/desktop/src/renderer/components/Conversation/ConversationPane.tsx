@@ -14,8 +14,14 @@ import {
   ConversationTimeline,
   ModelPicker,
   SubagentStage,
+  worktreeSetupFailure,
+  worktreeSetupShown,
 } from '@consola/conversation-ui';
-import type { ComposerMenusSource, ModelPickerProps } from '@consola/conversation-ui';
+import type {
+  ComposerMenusSource,
+  ComposerWorktreeSetup,
+  ModelPickerProps,
+} from '@consola/conversation-ui';
 import '@consola/conversation-ui/styles.css';
 import { CONVERSATION_IMAGE_ORIGINS } from '../../../shared/machineConversation';
 import type { TabFacts } from '../../sidePanel/tabKinds';
@@ -30,10 +36,19 @@ import type {
 } from '../../services/sessionConversation';
 import { useModelFavouritesStore } from '../../stores/modelFavouritesStore';
 import { useNewSessionPicksStore } from '../../stores/newSessionPicksStore';
+import { useCheckout, useCheckoutStore } from '../../stores/checkoutStore';
 import { useSettingsStore } from '../../stores/settingsStore';
+import { useWorkspaceStore } from '../../stores/workspaceStore';
 import { isMac } from '../../utils/platform';
 import { swallowHeldKeyRepeats } from '../SidePanel/keyboardAfterClose';
 import { appHostOf } from './appHost';
+import {
+  checkoutFor,
+  checkoutReadFailed,
+  checkoutReadStarted,
+  keepCheckoutOptions,
+  useHeldCheckout,
+} from './checkoutChoice';
 import { useComposerDraft, useQuestionDrafts } from './composerDrafts';
 import { conversationLinkHandler, conversationLinkMenu } from './conversationLinks';
 import { FolderQuestion } from './FolderQuestion';
@@ -111,6 +126,16 @@ export const THREAD_REFUSED_WORDS = 'The conversation could not be followed.';
  * shorten their paths against the session's own checkout, and open an edited file in the side
  * panel's Changes tab (`useSessionFolder`). Which steps are drawn is the person's setting
  * (`settingsStore.toolCallVisibility`), applied as it changes.
+ *
+ * Under the composer's box, before the first message, the checkout strip lets the person choose
+ * where the conversation works, where main offers worktrees (`conversationBridge.checkoutOptions`):
+ * the current checkout, a new worktree from a base (the workspace's setting chooses which is
+ * first), or the previous worktree. The choice is held per session while the pane is away
+ * (`checkoutChoice.ts`) and goes with the first message; the host prepares the worktree, and the
+ * setup card on the box shows its stages, with Cancel and Work in the current checkout, and a
+ * failure (read from the thread) with Retry. From the first message on there is no strip: main
+ * follows the thread into the worktree, so every git view, the info panel and the sidebar say
+ * where it works. Nothing here takes the keyboard.
  */
 export default function ConversationPane({ facts }: { facts: TabFacts }) {
   const { id, claudeSessionId, harnessId } = facts.session;
@@ -181,6 +206,36 @@ function ConversationView({
     sessionId,
     view.conversation?.threadId ?? THE_CONVERSATION,
   );
+  // Where the conversation works: main's options, read again as the pane is shown and as the
+  // workspace's choice for new conversations changes, and the person's pick, held per session.
+  const [heldCheckout, changeCheckout] = useHeldCheckout(sessionId);
+  const workspaceCheckout = useWorkspaceStore(
+    (store) =>
+      store.workspaces.find((workspace) => workspace.sessions.some((each) => each.id === sessionId))
+        ?.conversationCheckout,
+  );
+  const readCheckout = useCallback(() => {
+    checkoutReadStarted(sessionId);
+    conversationBridge.checkoutOptions(sessionId).then(
+      (options) => keepCheckoutOptions(sessionId, options),
+      (error: unknown) => {
+        // What was read last stays; with nothing read, the strip offers Try again.
+        console.error('Could not read where the conversation may work.', error);
+        checkoutReadFailed(sessionId);
+      },
+    );
+  }, [sessionId]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the workspace's choice is the cue to read again; main reads it, not the body.
+  useEffect(() => readCheckout(), [readCheckout, workspaceCheckout]);
+  // The folder's branch as the window reads it now (read again as the window regains focus), so
+  // the strip never names the branch main read when the pane was first shown.
+  const folderCheckout = useCheckout(heldCheckout.options?.folder ?? null);
+  const liveBranch =
+    folderCheckout === undefined
+      ? undefined
+      : folderCheckout.kind === 'none'
+        ? null
+        : (folderCheckout.branch ?? null);
   // The harness stopped on its usage limit, as main learned it from the harness's CLI.
   const usageLimit = useComposerUsageLimit(sessionId);
   const toolCallVisibility = useSettingsStore((state) => state.toolCallVisibility);
@@ -258,9 +313,46 @@ function ConversationView({
   const projection = state?.stream.projection ?? null;
   const live = state?.phase === 'live';
   const signIn = useConversationSignIn(sessionId, projection, live);
+  // The thread's worktree as git reads it, read again as the thread's branch changes: the host
+  // renames a new worktree's branch from the first message once it is made, which no window's
+  // focus follows, so the info panel's Branch row and the sidebar's line would keep the temporary
+  // name.
+  const threadWorktree = projection?.thread.worktreePath ?? null;
+  const threadBranch = projection?.thread.branch ?? null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the thread's branch is the cue to read the folder again; git reads it, not the body.
+  useEffect(() => {
+    if (threadWorktree !== null) void useCheckoutStore.getState().load(threadWorktree);
+  }, [threadWorktree, threadBranch]);
   const tryAgain = useCallback(
     (runId: RunId) => sendAgain(conversation, runId, modelSelection),
     [conversation, modelSelection],
+  );
+
+  // The checkout strip under the box, and the setup card of the worktree a first message waits on.
+  const checkout = useMemo(
+    () =>
+      live
+        ? checkoutFor({
+            options: heldCheckout.options,
+            pick: heldCheckout.pick,
+            projection,
+            change: changeCheckout,
+            workspaceDefault: workspaceCheckout === 'new-worktree' ? 'new-worktree' : 'current',
+            readFailed: heldCheckout.readFailed,
+            retry: readCheckout,
+            liveBranch,
+          })
+        : null,
+    [live, heldCheckout, projection, changeCheckout, workspaceCheckout, readCheckout, liveBranch],
+  );
+  const setupFailure = useMemo(() => worktreeSetupFailure(projection), [projection]);
+  const snapshot = view.worktreeSetup;
+  const worktreeSetup = useMemo<ComposerWorktreeSetup | null>(
+    () =>
+      snapshot === null && setupFailure === null
+        ? null
+        : { snapshot, failed: setupFailure, act: conversation.worktreeSetupAction },
+    [snapshot, setupFailure, conversation],
   );
 
   if (access.kind === 'question') {
@@ -329,6 +421,7 @@ function ConversationView({
                 loadAttachmentImage={loadAttachmentImage}
                 appHost={appHost}
                 hideUsageLimitNotice={live && usageLimit !== null}
+                hideWorktreeSetup={live && worktreeSetupShown(worktreeSetup) !== null}
                 signIn={signIn}
                 onTryAgain={live ? tryAgain : undefined}
                 {...timeline}
@@ -352,6 +445,8 @@ function ConversationView({
                   keys={isMac ? 'mac' : 'other'}
                   menus={state.phase === 'live' ? composerMenus : undefined}
                   usageLimit={usageLimit}
+                  checkout={checkout}
+                  worktreeSetup={live ? worktreeSetup : null}
                   controls={
                     state.phase === 'live' ? (
                       <ModelControls

@@ -1,6 +1,7 @@
 import { tokenizeCliArgs } from '@consola/harness-core/shared/cliArgs';
 import { describe, expect, it } from 'vite-plus/test';
 import {
+  CLAUDE_DISALLOWED_TOOLS,
   folderSettingsOfInstance,
   harnessInstanceOf,
   launchArgsOf,
@@ -30,6 +31,8 @@ describe('a harness record', () => {
           binaryPath: '/opt/sprocket/bin/claude',
           homePath: '/Users/sprocket/.claude-work',
           launchArgs: '--add-dir "/Users/sprocket/catalog portal"',
+          // A conversation moves to a worktree only through the host's own tool.
+          disallowedTools: ['EnterWorktree', 'ExitWorktree'],
         },
       },
     });
@@ -45,10 +48,15 @@ describe('a harness record', () => {
       binaryPath: '',
       homePath: '',
       launchArgs: '',
+      disallowedTools: [...CLAUDE_DISALLOWED_TOOLS],
     });
-    expect(harnessInstanceOf({ id: 'c', driverId: 'codex', extraArgs: [] })).toMatchObject({
-      harness: 'codex',
-      config: { driver: 'codex' },
+    const codex = harnessInstanceOf({ id: 'c', driverId: 'codex', extraArgs: [] });
+    expect(codex).toMatchObject({ harness: 'codex', config: { driver: 'codex' } });
+    // Codex has no such tools to turn off.
+    expect('config' in codex && codex.config.config).toEqual({
+      binaryPath: '',
+      homePath: '',
+      launchArgs: '',
     });
   });
 
@@ -67,6 +75,7 @@ describe('a harness record', () => {
           launchArgs: '--chrome',
           // Claude Code's user settings alone: nothing of the folder's.
           settingSources: ['user'],
+          disallowedTools: ['EnterWorktree', 'ExitWorktree'],
         },
       },
     });

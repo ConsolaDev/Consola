@@ -359,7 +359,10 @@ const makeOrchestration = <R>(
     Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
     Layer.provide(CheckpointStore.layer.pipe(Layer.provide(layerVcsDriverRegistry))),
     Layer.provide(layerTaskFolders),
-    Layer.provide(layerGitWorkflow),
+    // Merged, not only provided: a conversation's own worktree (the machine host's
+    // `runtime/worktrees.ts`) is made with the same git driver, text generation and setup tracker
+    // the orchestrator reads (one instance each: a layer is built once per composition).
+    Layer.provideMerge(layerGitWorkflow),
     Layer.provide(layerSourceControlProviderRegistry),
     Layer.provide(ProjectEnrichmentService.layer),
     Layer.provide(
@@ -378,6 +381,8 @@ const makeOrchestration = <R>(
     Layer.provide(options.mcp ?? HostStandIns.layerMcp),
     Layer.provide(HostStandIns.layerTerminals),
     Layer.provideMerge(Layer.mergeAll(IdAllocator.layer, VcsProcess.layer, ProcessRunner.layer)),
+    // Merged: the machine host lists every thread's worktree for main (`GET /machine/worktrees`).
+    Layer.provideMerge(ProjectionStore.layer),
     Layer.provideMerge(layerServerInfrastructure(options)),
   );
 };

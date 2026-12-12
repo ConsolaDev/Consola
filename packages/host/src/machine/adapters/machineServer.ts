@@ -9,7 +9,9 @@
  *   `GET …/<id>/app-documents/<attachment id>` answers an MCP app's document the orchestration
  *   saved for that open session's thread (42.43, CON-211), as `mcpAppDocumentResponse` answers it
  *   (the frame's bootstraps, its sandbox and the policy the tool declared), and only one a tool
- *   row of that thread names: the sessions share one attachments folder;
+ *   row of that thread names: the sessions share one attachments folder; and
+ *   `GET MACHINE_WORKTREES_PATH`, every thread's worktree and the folders claimed for one not yet
+ *   bound (`runtime/worktrees.ts`), for a host started with a worktrees folder (a `404` otherwise);
  * - `GET /ws?session=<id>` opens a socket served that open session, with no credential's end
  *   (`until: null`) but the session's (`sessionEnd`): it is closed with `4401` once the session
  *   closes (main's `DELETE`, or its thread's event stream ending), and the session's thread
@@ -44,6 +46,7 @@ import {
   appDocumentOfPath,
   MACHINE_REQUEST_MAX_BYTES,
   MACHINE_SESSIONS_PATH,
+  MACHINE_WORKTREES_PATH,
   readOpenRequest,
   SESSION_QUERY_PARAM,
   sessionIdOfPath,
@@ -82,6 +85,7 @@ const served = (session: MachineSession): ServedSession => ({
     namesMachine: true,
     sideChats: session.handle.sideChats !== null,
     subagentThreads: session.handle.subagents !== null,
+    worktrees: session.handle.worktrees !== null,
   }),
   runtime: session.handle,
 });
@@ -165,11 +169,23 @@ const savedAppDocument = Effect.fn('savedAppDocument')(function* (
 const machineRoute = (sessions: MachineSessions) => (url: URL) => {
   const closing = sessionIdOfPath(url.pathname);
   const appDocument = appDocumentOfPath(url.pathname);
-  if (url.pathname !== MACHINE_SESSIONS_PATH && closing === null && appDocument === null) {
+  const worktrees = url.pathname === MACHINE_WORKTREES_PATH;
+  if (
+    url.pathname !== MACHINE_SESSIONS_PATH &&
+    closing === null &&
+    appDocument === null &&
+    !worktrees
+  ) {
     return null;
   }
   return Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
+    if (worktrees) {
+      if (request.method !== 'GET') return HttpServerResponse.empty({ status: 405 });
+      // A host with no worktrees folder makes none, and says nothing of any.
+      if (sessions.worktrees === null) return refused(404, 'This host makes no worktrees.');
+      return HttpServerResponse.jsonUnsafe(yield* sessions.worktrees.paths);
+    }
     if (appDocument !== null) {
       if (request.method !== 'GET') return HttpServerResponse.empty({ status: 405 });
       return yield* savedAppDocument(sessions, appDocument);

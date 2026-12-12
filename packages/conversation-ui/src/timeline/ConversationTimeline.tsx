@@ -121,6 +121,12 @@ export interface ConversationTimelineProps {
    */
   readonly hideUsageLimitNotice?: boolean | undefined;
   /**
+   * Leave out the line of a worktree being prepared for a run that has not started, and that run's
+   * "Working for" and "Thinking", while the composer's worktree setup card shows it
+   * (`worktreeSetupShown`).
+   */
+  readonly hideWorktreeSetup?: boolean | undefined;
+  /**
    * How a run that failed because its agent is signed out is fixed (`items/signIn.ts`): the app's
    * sign-in, and where it stands. Left out (a cloud session, whose machine the person cannot sign
    * in), the row says what happened and offers no sign-in.
@@ -252,6 +258,7 @@ export function ConversationTimeline({
   skills,
   hostMessages,
   hideUsageLimitNotice,
+  hideWorktreeSetup,
   signIn,
   onTryAgain,
   itemSource,
@@ -271,8 +278,8 @@ export function ConversationTimeline({
   'aria-label': ariaLabel = 'Conversation',
 }: ConversationTimelineProps) {
   const ownRows = useMemo(
-    () => timelineRows(projection, { hideUsageLimitNotice }),
-    [projection, hideUsageLimitNotice],
+    () => timelineRows(projection, { hideUsageLimitNotice, hideWorktreeSetup }),
+    [projection, hideUsageLimitNotice, hideWorktreeSetup],
   );
   const drawnThread = useDrawnThread(projection, ownRows, task);
   const { rows } = drawnThread;
@@ -301,6 +308,7 @@ export function ConversationTimeline({
             keptOpen: keptOpen.size === 0 ? NO_FOLDS : keptOpen,
             drawsApps,
             drawsSandboxLinks,
+            hideWorktreeSetup,
           }),
     [
       readEntries,
@@ -312,6 +320,7 @@ export function ConversationTimeline({
       keptOpen,
       drawsApps,
       drawsSandboxLinks,
+      hideWorktreeSetup,
     ],
   );
   // What the person opens in a turn that runs keeps the turn open around it once it ends.

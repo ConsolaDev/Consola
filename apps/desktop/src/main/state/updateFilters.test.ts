@@ -143,6 +143,22 @@ describe('allowedWorkspaceUpdates', () => {
       ).toThrow("Agent access to the browser is 'on', 'off' or absent.");
     }
   });
+
+  it('starts new conversations in a new worktree, and back in the current checkout by removing the field', () => {
+    expect(allowedWorkspaceUpdates({ conversationCheckout: 'new-worktree' })).toEqual({
+      conversationCheckout: 'new-worktree',
+    });
+    const current = allowedWorkspaceUpdates({ conversationCheckout: undefined });
+    expect('conversationCheckout' in current && current.conversationCheckout === undefined).toBe(
+      true,
+    );
+    expect(allowedWorkspaceUpdates({ name: 'x' })).not.toHaveProperty('conversationCheckout');
+    expect(() =>
+      allowedWorkspaceUpdates({
+        conversationCheckout: 'previous-worktree',
+      } as unknown as WorkspaceUpdates),
+    ).toThrow('New conversations start in the current checkout or a new worktree.');
+  });
 });
 
 describe('allowedScopeUpdates', () => {

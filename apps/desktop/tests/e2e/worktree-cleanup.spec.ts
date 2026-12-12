@@ -194,7 +194,7 @@ test.describe('worktree cleanup', () => {
     test.setTimeout(60_000);
     const asked = await askToDelete('Ship the redirect');
     await expect(asked).toContainText(
-      'Its worktree and branch consola/session-done will be removed too.',
+      'Removing its worktree also deletes branch consola/session-done.',
     );
     await asked.getByRole('button', { name: 'Delete', exact: true }).click();
 

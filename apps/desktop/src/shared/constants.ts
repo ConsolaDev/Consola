@@ -99,7 +99,7 @@ export const IPC_CHANNELS = {
   PREFERENCES_SET_BROWSER_DEFAULT_ZOOM: 'preferences:set-browser-default-zoom', // the zoom a new browser tab opens at
   PREFERENCES_SET_BROWSER_DEFAULT_APPEARANCE: 'preferences:set-browser-default-appearance', // the colour scheme a new browser tab's pages prefer
   WORKTREE_CLEANUP_PREVIEW: 'worktree-cleanup:preview', // renderer -> main: what the rules would remove now, and why the rest stays
-  WORKTREE_CLEANUP_RUN: 'worktree-cleanup:run', // renderer -> main: "Clean up now"; answers the report
+  WORKTREE_CLEANUP_RUN: 'worktree-cleanup:run', // renderer -> main: "Clean up now", with the worktrees no session uses that the person confirmed; answers the report
   WORKTREE_CLEANUP_HISTORY: 'worktree-cleanup:history', // renderer -> main: what was removed and rebuilt, newest first
   WORKTREE_CLEANUP_CHANGED: 'worktree-cleanup:changed', // main -> renderer: the history changed
   WORKTREE_CLEANUP_IS_MANAGED: 'worktree-cleanup:is-managed', // renderer -> main: whether a folder is one of Consola's own worktrees
@@ -184,6 +184,7 @@ export const IPC_CHANNELS = {
   CONVERSATION_SIGN_IN_CHANGED: 'conversation:sign-in-changed', // Main → a window with a session on that harness
   CONVERSATION_APP_DOCUMENT_ADDRESS: 'conversation:app-document-address', // Where an MCP app's saved document is served for this window, by session and attachment id
   CONVERSATION_READ_IMAGE: 'conversation:read-image', // A picture on this computer that an answer embeds by its path, for a window that holds the session's workspace
+  CONVERSATION_CHECKOUT_OPTIONS: 'conversation:checkout-options', // Where an empty conversation may start its work (current checkout, a new worktree, the previous one), for a window that holds its workspace
 
   // Window identity (main -> one renderer)
   WINDOW_WORKSPACE_CHANGED: 'window:workspace-changed',

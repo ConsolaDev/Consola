@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AttentionChange } from '../../shared/attention';
+import type { Session } from '../../shared/workspace';
+import { sessionEntries } from '../sidebar/entries';
 
 vi.mock('../services/attentionBridge', () => ({
   attentionBridge: {
@@ -44,6 +46,57 @@ describe('applyAttentionChange', () => {
     unsubscribe();
 
     expect(seen).toEqual([]);
+  });
+});
+
+describe('a pushed change with records', () => {
+  it('keeps each record it carries and drops one said gone, leaving the rest', () => {
+    useAttentionStore.setState({
+      records: {
+        a: { sessionId: 'a', workspaceId: 'w', lastActiveAt: 1 },
+        b: { sessionId: 'b', workspaceId: 'w', lastActiveAt: 2 },
+        c: { sessionId: 'c', workspaceId: 'w', lastActiveAt: 3 },
+      },
+      attention: { a: 'ready', b: 'ready', c: 'ready' },
+    });
+
+    applyAttentionChange({
+      changed: { a: 'working' },
+      removed: ['b'],
+      records: { a: { sessionId: 'a', workspaceId: 'w', lastActiveAt: 50 }, b: null },
+    });
+
+    expect(store().records).toEqual({
+      a: { sessionId: 'a', workspaceId: 'w', lastActiveAt: 50 },
+      c: { sessionId: 'c', workspaceId: 'w', lastActiveAt: 3 },
+    });
+  });
+
+  it("counts a session made after the window opened from its turn's start, not its making", () => {
+    const session = { id: 's-new', lastActiveAt: 1000, scopeId: 'scope' } as Session;
+    // Main's snapshot came before the session was made: no record of it.
+    useAttentionStore.setState({ records: {}, attention: {} });
+    expect(sessionEntries([session], store())[0]?.activityAt).toBe(1000);
+
+    // Twenty seconds later its first message starts a turn: the broadcast carries the ledger.
+    applyAttentionChange({
+      changed: { 's-new': 'working' },
+      removed: [],
+      records: { 's-new': { sessionId: 's-new', workspaceId: 'w', lastActiveAt: 21_000 } },
+    });
+    const [entry] = sessionEntries([session], store());
+    expect(entry?.attention).toBe('working');
+    expect(entry?.activityAt).toBe(21_000);
+  });
+
+  it('leaves the records alone when a change carries none', () => {
+    useAttentionStore.setState({
+      records: { a: { sessionId: 'a', workspaceId: 'w', lastActiveAt: 1 } },
+      attention: { a: 'ready' },
+    });
+    const before = store().records;
+    applyAttentionChange({ changed: { a: 'working' }, removed: [] });
+    expect(store().records).toBe(before);
   });
 });
 

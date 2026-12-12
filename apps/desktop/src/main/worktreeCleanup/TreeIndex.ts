@@ -1,4 +1,5 @@
 import type { Session, Workspace } from '../../shared/workspace';
+import { canonicalPath } from './orphans';
 
 export interface TreeUser {
   workspace: Workspace;
@@ -59,4 +60,24 @@ export function treesOfSession(
     if (tree && !trees.includes(tree)) trees.push(tree);
   }
   return trees;
+}
+
+/**
+ * The sessions that name `worktreePath` as their own folder (`cwd`), the one their agent or their
+ * conversation's thread moved them into (`agentCwd`), or a removal recorded over it, compared as
+ * the disk names each path (through links, and through its folder once it is gone): what the
+ * cleanup history says a worktree was.
+ */
+export function sessionsNaming(workspaces: readonly Workspace[], worktreePath: string): TreeUser[] {
+  const target = canonicalPath(worktreePath);
+  const named: TreeUser[] = [];
+  for (const workspace of workspaces) {
+    for (const session of workspace.sessions) {
+      const folders = [session.cwd, session.agentCwd, session.removedWorktree?.path];
+      if (folders.some((dir) => !!dir && canonicalPath(dir) === target)) {
+        named.push({ workspace, session });
+      }
+    }
+  }
+  return named;
 }

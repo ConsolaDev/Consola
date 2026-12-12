@@ -53,6 +53,12 @@ export const STOP_GRACE_MS = 20_000;
 /** The flag that stops the host once its stdin ends (`@consola/host`'s `machine/bin.ts`). */
 export const END_WITH_STDIN_FLAG = '--end-with-stdin';
 
+/**
+ * The flag naming the folder a conversation's own worktrees go in (`@consola/host`'s
+ * `machine/bin.ts`): Consola's managed root, so main's rules for its worktrees hold for them.
+ */
+export const WORKTREES_DIR_FLAG = '--worktrees-dir';
+
 /** Why there is no host to call: it is starting, restarting, stopped or not there at all. */
 export class MachineHostUnavailable extends Error {
   constructor(reason: string) {
@@ -77,6 +83,12 @@ export interface MachineHostOptions {
   socketPath: string;
   /** The login environment; read at every start. */
   env: () => NodeJS.ProcessEnv;
+  /**
+   * The managed worktrees folder (`WorktreeService.worktreeRoot`), made at every start and handed
+   * to the host, which puts a conversation's own worktrees there. Absent, or one that cannot be
+   * made, starts the host without worktrees.
+   */
+  worktreesDir?: string;
   /** Where the host's stderr goes, appended; absent, its lines go to `log`. */
   logFile?: string;
   log?: (line: string) => void;
@@ -111,10 +123,21 @@ export class MachineHostProcess {
   private readonly exitListeners = new Set<() => void>();
   private stopping: Promise<void> | null = null;
 
+  /** Whether the last start handed the host the managed worktrees folder. */
+  private worktreesHanded = false;
+
   constructor(private readonly options: MachineHostOptions) {}
 
   public get status(): MachineHostState {
     return this.state;
+  }
+
+  /**
+   * Whether the host can give a conversation a worktree of its own: its last start was handed the
+   * managed worktrees folder (`--worktrees-dir`). False before any start.
+   */
+  public get offersWorktrees(): boolean {
+    return this.worktreesHanded;
   }
 
   /** The running host's process id, while there is one. */
@@ -218,6 +241,23 @@ export class MachineHostProcess {
     return this.stopping;
   }
 
+  /** The worktrees folder's flag, once the folder is there; none when it cannot be made. */
+  private worktreesArgs(): string[] {
+    const dir = this.options.worktreesDir;
+    this.worktreesHanded = false;
+    if (dir === undefined) return [];
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+    } catch (error) {
+      this.log(
+        `The machine host starts without worktrees: ${dir} could not be made (${String(error)}).`,
+      );
+      return [];
+    }
+    this.worktreesHanded = true;
+    return [WORKTREES_DIR_FLAG, dir];
+  }
+
   private launch(): void {
     const located = this.options.program();
     if ('problem' in located) {
@@ -235,6 +275,7 @@ export class MachineHostProcess {
       this.options.stateDir,
       '--socket',
       this.options.socketPath,
+      ...this.worktreesArgs(),
       END_WITH_STDIN_FLAG,
     ];
     const stderr = this.openLog();

@@ -9,6 +9,11 @@ export const PULL_REQUEST_SWEEP_MS = 30 * 60_000;
 export const FIRST_SWEEP_GRACE_MS = 30_000;
 /** A run that just ended is swept for after this, so its session can settle first. */
 export const RUN_ENDED_DEBOUNCE_MS = 30_000;
+/**
+ * A worktree a delete wanted gone, that something passing kept (a process leaving, a host closing
+ * a conversation), is swept for again after this.
+ */
+export const REMOVAL_RETRY_MS = 15_000;
 
 export interface SweeperDeps {
   /** Apply the rules once; `refreshPullRequests` asks the provider again. */

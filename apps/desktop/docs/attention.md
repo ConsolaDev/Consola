@@ -65,7 +65,11 @@ then `wokeAt`/`wakeCause` once it ends), not a field on `Session`: a click must
 not fsync the workspace list. `deriveAttention` reads `snoozed` from them and
 the clock, beating every status except an open run that holds the session.
 The renderer never computes it; snooze views ride the attention push
-(`AttentionChange.snoozes`), so windows cannot disagree.
+(`AttentionChange.snoozes`), so windows cannot disagree. The push also
+carries the ledger record of each session whose attention changed
+(`AttentionChange.records`, null once removed), so a session made after the
+window read main's snapshot still counts its Working time from the turn's
+start (`lastActiveAt`).
 
 `Snoozer` (`main/attention/Snoozer.ts`) is the only writer of those fields. It
 snoozes a conductor's whole tree (only a root is offered), and runs one timer

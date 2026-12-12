@@ -17,10 +17,14 @@ import { isSubagentStep } from '../subagents/agents.ts';
 import { SubagentRow } from '../subagents/SubagentRow.tsx';
 import { stepOf } from '../timeline/nodes.ts';
 import type { ItemOf } from './messages.tsx';
+import { WorktreePreparationView } from './notices.tsx';
 import { count, ItemRow } from './parts.tsx';
 import { StepItem } from './StepItem.tsx';
+import { isWorktreePreparation } from './worktreePreparation.ts';
 
 export function CommandExecutionView({ item }: { readonly item: ItemOf<'command_execution'> }) {
+  // The host's wait for a worktree is recorded as a command, though none ran: never a step.
+  if (isWorktreePreparation(item)) return <WorktreePreparationView item={item} />;
   return <StepItem item={item} />;
 }
 

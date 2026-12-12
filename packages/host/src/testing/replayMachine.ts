@@ -2,7 +2,7 @@
 /**
  * The machine host's command over a replay, which a test starts with node:
  *
- *   node src/testing/replayMachine.ts <fixture[:part] | none> <runtime mode | default> --state-dir <dir> [--socket <path>]
+ *   node src/testing/replayMachine.ts <fixture[:part] | none> <runtime mode | default> --state-dir <dir> [--socket <path>] [--worktrees-dir <dir>]
  *
  * As `machine/bin.ts` runs it, but every harness instance's Claude driver replays the fixture's
  * recording (`replayClaudeDriverPerInstance`) in place of a CLI's turns, and its threads open in
@@ -25,8 +25,9 @@
  * folder, where the test writes what Claude's commands print.
  */
 import { appendFileSync } from 'node:fs';
-import type { RuntimeMode } from '@consola/conversation';
+import { RuntimeMode } from '@consola/conversation';
 import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 import { machineCommand, runMachineProcess } from '../machine/bin.ts';
 import {
   makeMachineSessions,
@@ -53,6 +54,10 @@ import {
 import { readReplayToolCalls, withToolCalls } from './toolCallReplay.ts';
 
 const [asked = '', mode = 'default', ...argv] = process.argv.slice(2);
+const isRuntimeMode = Schema.is(RuntimeMode);
+if (mode !== 'default' && !isRuntimeMode(mode)) {
+  throw new Error(`The replay's mode must be a runtime mode or "default", not "${mode}".`);
+}
 const outboundFile = process.env.CONSOLA_TEST_OUTBOUND_FILE;
 const recordOutbound =
   outboundFile === undefined || outboundFile === ''
@@ -86,9 +91,11 @@ const paceMs = Number(process.env.CONSOLA_TEST_REPLAY_PACE_MS ?? '0');
 
 runMachineProcess(
   fixture === 'none'
-    ? machineCommand(argv, (options) => makeMachineSessions(layerComposition(options)), {
-        consolaApps: false,
-      })
+    ? machineCommand(
+        argv,
+        (options, machine) => makeMachineSessions(layerComposition(options), machine),
+        { consolaApps: false },
+      )
     : Effect.scoped(
         Effect.gen(function* () {
           const loaded = yield* loadReplay(fixture);
@@ -105,7 +112,7 @@ runMachineProcess(
           const played = liveConsolaServer ? withConsolaServerAllowed(rewritten) : rewritten;
           return yield* machineCommand(
             argv,
-            (options) =>
+            (options, machine) =>
               makeMachineSessionsForTests(
                 layerCompositionForTests(options, [
                   replayClaudeDriverPerInstance(
@@ -119,7 +126,9 @@ runMachineProcess(
                     claudeTemp === '' ? undefined : claudeTemp,
                   ),
                 ]),
-                mode === 'default' ? {} : { runtimeMode: mode as RuntimeMode },
+                // `--worktrees-dir` as the machine host takes it (the desktop's
+                // `tests/fixtures/machine-host-replay.cjs` forwards main's).
+                isRuntimeMode(mode) ? { ...machine, runtimeMode: mode } : machine,
               ),
             { consolaApps: liveConsolaServer },
           );

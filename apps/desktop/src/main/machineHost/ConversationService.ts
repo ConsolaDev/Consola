@@ -16,7 +16,9 @@ import type {
   MachineHostCalls,
   MachineOpenAnswer,
   MachineOpenRequest,
+  MachineWorktrees,
 } from './machineHostClient';
+import { MachineHostAnswerTooLarge } from './machineHostClient';
 import type { MachineHostState } from './MachineHostProcess';
 import type { Relay, RelayPort } from './relay';
 
@@ -217,6 +219,16 @@ export class ConversationService {
   private readonly relaysByWindow = new Map<number, Set<Relay>>();
   private readonly relaysBySession = new Map<string, Set<Relay>>();
   private readonly openedListeners = new Set<() => void>();
+  /** Whether the log already said the host's worktree listing is past what main reads. */
+  private saidListingTooLarge = false;
+  /**
+   * Each session whose conversation was open when the host ended, by its host id there, until it
+   * is opened again, closed, or its record goes or names another conversation: its window holds
+   * its client and opens it again, so the sweep leaves its worktree as it would an open one's.
+   */
+  private readonly openBeforeRestart = new Map<string, string>();
+  /** Each session whose conversation main is closing on the host now, until it is closed. */
+  private readonly closing = new Map<string, Promise<void>>();
 
   constructor(private readonly deps: ConversationServiceDeps) {}
 
@@ -298,6 +310,7 @@ export class ConversationService {
       return gaveUp(after);
     }
     this.pending.delete(sessionId);
+    this.openBeforeRestart.delete(sessionId);
     const known = this.opened.has(hostSessionId);
     this.opened.set(hostSessionId, { sessionId, folder, instanceId: opened.session.instanceId });
     if (!known) this.openedChanged();
@@ -364,6 +377,9 @@ export class ConversationService {
     for (const sessionId of [...this.pending.keys()]) {
       if (!live.has(sessionId)) this.pending.delete(sessionId);
     }
+    for (const [sessionId, hostSessionId] of [...this.openBeforeRestart]) {
+      if (live.get(sessionId) !== hostSessionId) this.openBeforeRestart.delete(sessionId);
+    }
     const gone = [...this.opened].filter(
       ([hostSessionId, opened]) => live.get(opened.sessionId) !== hostSessionId,
     );
@@ -371,18 +387,85 @@ export class ConversationService {
       if (!live.has(sessionId)) this.closeRelaysOf(sessionId);
     }
     if (gone.length === 0) return;
-    const socketPath = await this.deps.host.ready().catch(() => null);
-    for (const [hostSessionId, opened] of gone) {
-      this.opened.delete(hostSessionId);
-      this.closeRelaysOf(opened.sessionId);
-      this.openedChanged();
-      if (socketPath !== null) await this.closeOnHost(socketPath, hostSessionId);
-    }
+    const done = (async () => {
+      const socketPath = await this.deps.host.ready().catch(() => null);
+      for (const [hostSessionId, opened] of gone) {
+        this.opened.delete(hostSessionId);
+        this.closeRelaysOf(opened.sessionId);
+        this.openedChanged();
+        if (socketPath !== null) await this.closeOnHost(socketPath, hostSessionId);
+      }
+    })();
+    // Each tracked closing settles with `done`, which is awaited here.
+    for (const [, opened] of gone) void this.trackClosing(opened.sessionId, done);
+    await done;
   }
 
-  /** The host ended: nothing main opened is open any more (its sockets closed with it). */
+  /**
+   * Closes the session's conversation on the host and in every window, and forgets it: what
+   * stopping a session does (`SessionRemover.stop`), so its CLI leaves the folder before a
+   * removal looks for processes there. Nothing for a session main has not open.
+   */
+  public close(sessionId: string): Promise<void> {
+    this.pending.delete(sessionId);
+    this.openBeforeRestart.delete(sessionId);
+    this.closeRelaysOf(sessionId);
+    const open = [...this.opened].filter(([, opened]) => opened.sessionId === sessionId);
+    if (open.length === 0) return this.whenClosed(sessionId);
+    for (const [hostSessionId] of open) this.opened.delete(hostSessionId);
+    this.openedChanged();
+    return this.trackClosing(
+      sessionId,
+      (async () => {
+        const socketPath = await this.deps.host.ready().catch(() => null);
+        if (socketPath === null) return;
+        for (const [hostSessionId] of open) await this.closeOnHost(socketPath, hostSessionId);
+      })(),
+    );
+  }
+
+  /**
+   * Settles once the session's conversation, if main is closing it on the host now (`close`, or a
+   * deleted record's `prune`), is closed there; at once otherwise. Never rejects.
+   */
+  public whenClosed(sessionId: string): Promise<void> {
+    return this.closing.get(sessionId) ?? Promise.resolve();
+  }
+
+  /** Keeps `work` as the session's closing until it settles, with any closing already under way. */
+  private trackClosing(sessionId: string, work: Promise<void>): Promise<void> {
+    const before = this.closing.get(sessionId);
+    const done: Promise<void> = Promise.all([before, work]).then(
+      () => undefined,
+      () => undefined,
+    );
+    this.closing.set(sessionId, done);
+    void done.then(() => {
+      if (this.closing.get(sessionId) === done) this.closing.delete(sessionId);
+    });
+    return done;
+  }
+
+  /**
+   * Whether main has the session's conversation open on the host (by its own id): open now, or
+   * open when the host last ended and not yet opened again, closed or gone.
+   */
+  public isOpenOnHost(sessionId: string): boolean {
+    if (this.openBeforeRestart.has(sessionId)) return true;
+    for (const opened of this.opened.values()) if (opened.sessionId === sessionId) return true;
+    return false;
+  }
+
+  /**
+   * The host ended: nothing main opened is open any more (its sockets closed with it). Each one
+   * still counts as open for the sweep (`isOpenOnHost`) until it is opened again on the next host,
+   * closed, or its record goes: its window opens it again as soon as there is a host.
+   */
   public hostEnded(): void {
     if (this.opened.size === 0) return;
+    for (const [hostSessionId, opened] of this.opened) {
+      this.openBeforeRestart.set(opened.sessionId, hostSessionId);
+    }
     this.opened.clear();
     this.openedChanged();
   }
@@ -443,6 +526,31 @@ export class ConversationService {
     if (!located) return { status: 'none', reason: 'There is no such session.' };
     const socketPath = await this.deps.host.ready();
     return this.deps.calls.appDocument(socketPath, hostSessionIdOf(located.session), attachmentId);
+  }
+
+  /**
+   * The worktrees the host's threads name, and the folders it is preparing, or null when the host
+   * is not there or answered what main cannot read. Null finds no orphan: main removes a managed
+   * worktree no session names only on the host's whole answer.
+   */
+  public async hostWorktrees(): Promise<MachineWorktrees | null> {
+    try {
+      const socketPath = await this.deps.host.ready();
+      return await this.deps.calls.worktrees(socketPath);
+    } catch (error) {
+      if (error instanceof MachineHostAnswerTooLarge) {
+        // Every sweep would say it again: once is enough to know why none goes.
+        if (!this.saidListingTooLarge) {
+          this.saidListingTooLarge = true;
+          this.log(
+            "The machine host's worktree listing is larger than main reads: worktrees no session names are kept, never removed.",
+          );
+        }
+        return null;
+      }
+      this.log(`The machine host did not list its worktrees: ${words(error)}`);
+      return null;
+    }
   }
 
   private async closeFolderLoading(folder: string): Promise<void> {

@@ -51,8 +51,10 @@ export class PullRequestResolver {
     session: Session,
   ): Promise<Attribution | 'no-provider' | null> {
     const linked = session.workItem?.type === 'pr';
-    const managed = !linked && !!session.cwd && this.deps.worktrees.isManagedPath(session.cwd);
-    if (!linked && !managed) return null;
+    // The worktree the session works in: its conversation's own (`agentCwd`, where its thread
+    // moved it) when that is one of Consola's, else its own folder's (`cwd`).
+    const folder = linked ? undefined : managedFolderOf(session, this.deps.worktrees);
+    if (!linked && !folder) return null;
 
     const driver = this.deps.driverFor(workspace);
     // A linked session in a workspace that cannot answer is worth
@@ -64,7 +66,8 @@ export class PullRequestResolver {
       return { workspace, session, driver, query: { repo, number } };
     }
 
-    const inspection = await this.deps.worktrees.inspect(session.cwd!);
+    if (folder === undefined) return null;
+    const inspection = await this.deps.worktrees.inspect(folder);
     // A detached HEAD, a missing remote, or a remote on another host
     // leave nothing to look up — not a candidate rather than a guess.
     if (!inspection?.isLinkedWorktree || !inspection.remoteBranch || !inspection.originUrl) {
@@ -111,6 +114,22 @@ export class PullRequestResolver {
     }
     return { pr: null, env: process.env };
   }
+}
+
+/**
+ * The worktree of Consola's a session works in, or undefined when it works in none.
+ *
+ * A conversation's `agentCwd` is its thread's own worktree, so it comes first. A terminal
+ * session's is where its agent took itself (Claude's `EnterWorktree`), a visit that says nothing
+ * of why the session exists: only its own folder (`cwd`) counts, as it always has.
+ */
+export function managedFolderOf(
+  session: Pick<Session, 'cwd' | 'agentCwd' | 'onMachineHost'>,
+  worktrees: Pick<WorktreeService, 'isManagedPath'>,
+): string | undefined {
+  return [session.onMachineHost ? session.agentCwd : undefined, session.cwd].find(
+    (dir): dir is string => !!dir && worktrees.isManagedPath(dir),
+  );
 }
 
 /** Finished means merged or closed with none open for the same thing. */

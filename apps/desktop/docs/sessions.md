@@ -81,6 +81,15 @@ harness switch only clears it, since the new process reports for itself).
 Launching never does: spawns still start in `cwd`, and the CLI reports again
 from there.
 
+A conversation on the machine host has no process to ask: main's follower
+reads its thread's `worktreePath` (`ConversationFacts`), and
+`ConversationAttention` hands each change to `recordAgentCwd`. So a
+conversation's own worktree, made for its first message or moved into by the
+handoff tool, is followed as an agent's move is, and its open stays in `cwd`.
+The pane reads the worktree's checkout again whenever the thread's branch
+changes: the host renames a new worktree's branch after binding it, and no
+window's focus would read it again.
+
 Whether a folder *is* a worktree is asked of git (`readCheckout`, cached per
 folder in `checkoutStore`), not inferred from the record: a scope can itself
 be a worktree. The info panel's Folder row and the sidebar's worktree line read
@@ -148,6 +157,44 @@ and always delete the session.
   session can be rebuilt. Deleting a session deletes only a `consola/*`
   branch or one whose pull request is finished, compare-and-swap at the
   commit that was checked.
+- **A delete judges where the session works**: its `cwd` and its `agentCwd`.
+  When that is its own managed worktree and the guards would let it go, the
+  confirmation offers "Also remove its worktree"
+  (`SessionDeletePreview.choice`), checked when "You delete the session"
+  would remove it. The person's answer overrides that rule either way, never
+  a guard. A conversation's delete waits for the host to close it
+  (`CONVERSATION_CLOSE_WAIT_MS` at most), judges with the host's processes
+  excused, then waits for its CLI to leave the folder.
+- **A removal a delete wanted is tried again** when only something passing
+  kept it (its session busy or held, a process in it, the host still closing
+  its conversation: `RemovalsWanted.passes`). Main records the folder
+  (`worktree-removals-wanted.json`) and sweeps again soon (`REMOVAL_RETRY_MS`)
+  and at every sweep, every guard applying each time. It is forgotten once
+  the folder is gone, a session or a live thread names it again, or work in
+  it keeps it, which is the person's to settle. An unticked box records
+  nothing.
+- **The host's threads count.** Main and the machine host share no lock, so
+  right before removing, the executor asks the host (`GET
+  /machine/worktrees`, `hostClaim`) whether a live thread works in the tree
+  before main recorded it, or the host is preparing it; either keeps it. A
+  conversation's delete keeps the tree when the host does not answer; a
+  terminal session's delete and the sweep go ahead.
+- **Orphans are the person's.** A managed folder no session names (its
+  `cwd`, `agentCwd` or a recorded removal) is an older leftover or a worktree
+  kept on purpose, so no sweep and no rule removes it, and turning a rule on
+  never does (`removesMore`). Only Clean up now does, after asking with each
+  folder named, and only those the person confirmed (`run`'s `orphans`),
+  each judged as a deleted session's tree (`orphans.ts`). No answer from the
+  host means there are none (a listing over 4 MiB counts as none); a live
+  thread naming one, the host preparing it, or a change within the hour keeps
+  it, asked of the host again under its lock right before it goes
+  (`leftoverClaim`).
+- **An open conversation keeps its tree from the sweep** (`open-on-host`),
+  not from a delete: removing the folder would fail its next turn, or a
+  window holding it would rebuild it at once. A host restart does not end
+  it: one open when the host ended counts until its window opens it again,
+  it is closed, or its record goes. Consola's restart clears it before the
+  conversation is shown again.
 
 A run's own checkout is a tree too, recognised by its run record or its git
 folder's `consola.run`, removed with its git folder by `removeRunClone`

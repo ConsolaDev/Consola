@@ -101,7 +101,8 @@ names on the wire stay t3's (`t3McpApp` beside an app's tool result, the
   is); `running.ts` (what a session's agent has running beyond its thread:
   its local servers, and the stop of one or of one command,
   `RunningRpcGroup`) and `runningCommands.ts` with its test (which commands a
-  thread has running, read from the thread); and the frame cap in `socketFrameParts.ts`,
+  thread has running, read from the thread); `worktrees.ts` and its test (a
+  conversation's own worktree, below); and the frame cap in `socketFrameParts.ts`,
   with its test: `SOCKET_FRAME_MAX_BYTES` (16 MiB, the session
   gateway's cap, which every cloud conversation's frames live under) and
   `socketFrameFits` and `socketFrameBytes`, a frame's UTF-8 size counted as
@@ -155,6 +156,9 @@ never imports it. What the orchestration used of the rest of `contracts` and
   the views read this one rule. A
   task marked `ended` (`PendingBackgroundTaskFields`: it is over, and listed
   only until the agent is told) is not among them.
+- `@consola/conversation/worktrees`: a conversation's own worktree ("A
+  conversation's own worktree", below), an entry point of its own for the same
+  reason.
 - `@consola/conversation/sandboxLink`: Consola's sandbox link tool as the
   wire names it (Consola's own, with no import):
   `CONSOLA_MCP_SERVER` (`t3-code`), `SANDBOX_LINK_TOOL`
@@ -330,6 +334,43 @@ It never names a path. Each answer carries at most
 is, and its whole size. A refusal is `TurnItemImageError`: `not-found` for every
 reason there is no image to show, `failed` for the host's own failure. What the
 host checks is the host's (`packages/host/AGENTS.md`, "An item's images").
+
+## A conversation's own worktree
+
+A conversation on the desktop's machine host can work in a worktree of its
+own, which the host makes as its first message is sent
+(`src/worktrees.ts`, Consola's own; `packages/host/AGENTS.md` says how the
+host prepares it):
+
+- **The first message asks for it.** `ConversationWorkspaceStart` is what a
+  conversation may ask for: a new worktree from a base (`baseRef`, fetched
+  from origin first or not, `startFromOrigin`), or an existing worktree by its
+  path. It rides in the message as the orchestration's own deferred start,
+  `message.dispatch`'s `dispatchMode: { type: 'defer_start', workspaceStrategy
+  }`, so the message's run waits `preparing` until the host has made the
+  worktree and bound the thread to it. It is a narrowing of
+  `OrchestrationV2ThreadLaunchWorkspaceStrategy`: no `root`, no branch (the
+  host names it, under `CONSOLA_BRANCH_PREFIX`, `consola/`), no tracked
+  repositories. Effect's structs leave out a key they do not name as they
+  decode, so a host reads what a message carries with
+  `readConversationWorkspaceStart`, which decodes with `onExcessProperty:
+  'error'` and answers null for anything wider, never a strategy cut down to
+  one.
+- **Two methods** (`WORKTREES_WS_METHODS`, `WorktreesRpcGroup`, which a host
+  merges beside the thread's group and `conversation-client` beside the
+  thread's, as the side chats' are): `worktrees.subscribeSetup` streams the
+  preparation's snapshot for a thread, or null once there is none
+  (`WorktreeSetupStreamEvent`), and `worktrees.setupAction` takes the setup
+  card's actions (`cancel`, `retry`, `current-checkout`: work in the session's
+  own folder instead) and answers whether it applied, and why not in words
+  (`WorktreeSetupActionResult`). A host serves them for the session's own
+  thread alone, and only one that says so: the environment's `worktrees`
+  capability.
+- **The setup's shapes** (`WorktreeSetupSnapshot`, its stages and phases,
+  `WORKTREE_SETUP_STAGE_ORDER`, `worktreeSetupStageLabel`, the text caps) are
+  the orchestration's `WorktreeSetupTracker`'s. They moved here from its
+  `contracts/worktreeSetup.ts`, which re-exports them under the same names,
+  so a client reads them without the orchestration.
 
 ## The rule
 

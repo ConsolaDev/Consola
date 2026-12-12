@@ -6,6 +6,7 @@ import {
 } from '@consola/conversation';
 import type { OrchestrationV2Run, OrchestrationV2TurnItem } from '@consola/conversation';
 import * as DateTime from 'effect/DateTime';
+import { workspacePreparationTurnItemId } from '@consola/conversation/worktrees';
 import { describe, expect, it } from 'vite-plus/test';
 
 import {
@@ -70,6 +71,23 @@ function run(
 }
 
 describe('turnItemIsWorkspacePreparation', () => {
+  it("tells the orchestration's preparation by its id, never by its words", () => {
+    const preparation = {
+      ...command('Preparing workspace'),
+      id: workspacePreparationTurnItemId(RunId.make('run-1')),
+    };
+    expect(turnItemIsWorkspacePreparation(preparation)).toBe(true);
+    // An agent's command in the very words is a command.
+    expect(turnItemIsWorkspacePreparation(command('Preparing workspace'))).toBe(false);
+    // Another run's preparation id on this run's item is not this run's preparation.
+    expect(
+      turnItemIsWorkspacePreparation({
+        ...preparation,
+        id: workspacePreparationTurnItemId(RunId.make('run-2')),
+      }),
+    ).toBe(false);
+  });
+
   it('hides a preparation failure only once a retry cancelled it', () => {
     expect(turnItemIsWorkspacePreparation(preparationFailure('failed'))).toBe(false);
     expect(turnItemIsWorkspacePreparation(preparationFailure('cancelled'))).toBe(true);

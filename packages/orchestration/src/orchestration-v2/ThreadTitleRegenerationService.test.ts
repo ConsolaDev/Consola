@@ -16,7 +16,6 @@ import type {
 import { it } from '@effect/vitest';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
-import * as FileSystem from 'effect/FileSystem';
 import * as Layer from 'effect/Layer';
 import { expect } from 'vite-plus/test';
 
@@ -49,6 +48,7 @@ const titleOf = (
   port: ThreadTitleModel.ThreadTitleModelShape | undefined,
   settings: {
     readonly project?: ModelSelection;
+    readonly worktreePath?: string;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -63,8 +63,8 @@ const titleOf = (
       modelSelection: threadModel,
       runtimeMode: 'full-access',
       interactionMode: 'default',
-      branch: null,
-      worktreePath: null,
+      branch: settings.worktreePath === undefined ? null : 'consola/sprocket-fix',
+      worktreePath: settings.worktreePath ?? null,
       activeProviderThreadId: null,
       lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
       forkedFrom: null,
@@ -139,7 +139,6 @@ const titleOf = (
                     return { title: 'Sprocket fix' };
                   }),
               }),
-              FileSystem.layerNoop({}),
               port === undefined
                 ? Layer.empty
                 : Layer.succeed(ThreadTitleModel.ThreadTitleModel, port),
@@ -154,6 +153,7 @@ const titleOf = (
         modelSelection: input.modelSelection,
         instanceOnly: input.instanceOnly,
       })),
+      cwds: asked.map((input) => input.cwd),
       completed,
     };
   });
@@ -216,5 +216,16 @@ it.effect('a title model the host hands in for the thread comes first', () =>
     expect(seen.map(({ driver, configured }) => ({ driver, configured }))).toEqual([
       { driver: ProviderDriverKind.make('claudeAgent'), configured: projectTitles },
     ]);
+  }),
+);
+
+// A worktree's branch may hold commits the person never saw, with project settings of their own:
+// a title is generated from the project's root, never from the thread's worktree.
+it.effect("a thread in a worktree is titled from its project's root", () =>
+  Effect.gen(function* () {
+    expect((yield* titleOf(undefined)).cwds).toEqual(['/tmp/catalog-portal']);
+    expect(
+      (yield* titleOf(undefined, { worktreePath: '/tmp/worktrees/catalog-portal-1a2b3c4d' })).cwds,
+    ).toEqual(['/tmp/catalog-portal']);
   }),
 );

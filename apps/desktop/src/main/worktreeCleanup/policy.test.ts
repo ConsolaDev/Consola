@@ -82,6 +82,7 @@ describe('judge: the sweep', () => {
     ['waiting on the person', { status: 'needs-attention' as const }, 'busy'],
     ['held by a run', { held: true }, 'held'],
     ['open in a window', { shown: true }, 'shown'],
+    ['a conversation open on the machine host', { openOnHost: true }, 'open-on-host'],
     ['active within the quiet period', { lastActiveAt: NOW - QUIET_PERIOD_MS / 2 }, 'recent'],
     ['a conductor', { kind: 'conductor' as const }, 'conductor'],
   ])('keeps it for %s', (_label, patch, kind) => {
@@ -257,6 +258,28 @@ describe('judge: deleting a session', () => {
       decision: 'remove',
       trigger: 'session-deleted',
     });
+  });
+
+  it('keeps a conversation open on the host from the sweep alone, and says when it can go', () => {
+    expect(verdictOf([user({ openOnHost: true })])).toMatchObject({
+      decision: 'keep',
+      blockers: [
+        {
+          kind: 'open-on-host',
+          detail: 'its conversation is open; it can be removed after Consola restarts',
+        },
+      ],
+    });
+    // A person's delete, and a cleanup tool someone asked for, close it instead.
+    expect(headline([user({ openOnHost: true })], {}, deleting())).toBe('remove');
+    expect(headline([user({ openOnHost: true })], {}, deleting('tool-delete'))).toBe('remove');
+    expect(
+      headline(
+        [user({ openOnHost: true })],
+        {},
+        { trigger: 'tool-stale', targets: new Set(['s-1']), now: NOW },
+      ),
+    ).toBe('remove');
   });
 
   it('never waives busy, held, or anything about the folder', () => {

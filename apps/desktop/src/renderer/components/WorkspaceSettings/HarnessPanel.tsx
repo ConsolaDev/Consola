@@ -1,11 +1,17 @@
-import { useEffect } from 'react';
+import { useEffect, useId } from 'react';
 import type { CSSProperties } from 'react';
+import { Check } from 'lucide-react';
 import { getDriverDescriptor } from '../../../shared/constants';
 import { HarnessIcon } from '../HarnessIcon';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import type { Workspace } from '../../stores/workspaceStore';
 import { isSelectableHarness, useHarnessStore } from '../../stores/harnessStore';
 import type { Harness, HarnessStatus } from '../../stores/harnessStore';
+import {
+  CONVERSATION_CHECKOUT_CHOICES,
+  conversationCheckoutOf,
+  conversationCheckoutUpdate,
+} from './conversationCheckout';
 
 interface HarnessPanelProps {
   workspace: Workspace;
@@ -108,6 +114,55 @@ export function HarnessPanel({ workspace }: HarnessPanelProps) {
               <span className="ws-harness-hint" aria-hidden="true">
                 Set as default
               </span>
+            </label>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Where the workspace's new conversations start their work, under the default harness in the
+ * General section: the current checkout, or a worktree of their own
+ * (`Workspace.conversationCheckout`). Only the default the composer's checkout strip starts on:
+ * each empty conversation can still choose, and one that has started keeps its place. It commits
+ * on click, as the default harness does.
+ */
+export function ConversationCheckoutPanel({ workspace }: HarnessPanelProps) {
+  const updateWorkspace = useWorkspaceStore((state) => state.updateWorkspace);
+  const id = useId();
+  const current = conversationCheckoutOf(workspace);
+  return (
+    <section className="ws-panel">
+      <div className="ws-panel-header">
+        <h3 className="ws-panel-title" id={`${id}-title`}>
+          New conversations start in
+        </h3>
+      </div>
+      <p className="ws-panel-hint">
+        Where a new conversation works, until you choose otherwise before its first message.
+        Conversations that have started keep working where they are.
+      </p>
+      <div className="ws-choice-list" role="radiogroup" aria-labelledby={`${id}-title`}>
+        {CONVERSATION_CHECKOUT_CHOICES.map((option) => {
+          const chosen = current === option.choice;
+          return (
+            <label key={option.choice} className={`ws-choice-row ${chosen ? 'selected' : ''}`}>
+              <input
+                type="radio"
+                name={`${id}-choice`}
+                value={option.choice}
+                checked={chosen}
+                onChange={() =>
+                  void updateWorkspace(workspace.id, conversationCheckoutUpdate(option.choice))
+                }
+              />
+              <span className="ws-choice-name">
+                {option.label}
+                <span className="ws-choice-hint">{option.hint}</span>
+              </span>
+              {chosen && <Check size={14} aria-hidden="true" />}
             </label>
           );
         })}

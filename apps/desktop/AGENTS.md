@@ -16,7 +16,7 @@ across these files.
 |---|---|
 | The processes, the bridge, labs, IPC channels, build outputs | [docs/architecture.md](docs/architecture.md) |
 | A terminal session: its PTY, its id, what may be typed into it | [docs/terminals.md](docs/terminals.md) |
-| Conversations on the machine host | [docs/conversations.md](docs/conversations.md) |
+| Conversations on the machine host, and a conversation's own worktree | [docs/conversations.md](docs/conversations.md) |
 | The in-app browser, and the agent's browser tools | [docs/browser.md](docs/browser.md) |
 | The side panel and the info panel | [docs/side-panel.md](docs/side-panel.md) |
 | Where a workspace was left, session names, checkouts, worktree cleanup | [docs/sessions.md](docs/sessions.md) |

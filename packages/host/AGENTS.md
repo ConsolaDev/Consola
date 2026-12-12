@@ -32,7 +32,8 @@ below.
   (`SessionSpec`: its id, harness, folder and model), the little of MCP
   Consola's MCP server speaks (`mcpProtocol.ts`) and Consola's own app tools,
   their documents and answers (`consolaApps.ts`, `consolaAppDocuments.ts`;
-  "Consola's MCP server and its apps"). No `node:` builtin, no
+  "Consola's MCP server and its apps"), and a conversation's own worktree's
+  rules, names and tools (`worktrees.ts`; "The machine host"). No `node:` builtin, no
   `effect/process`, `ws` or `jose`, and no global that touches the machine
   (`process`, `fetch`, `WebSocket`, timers). It may name
   `@consola/conversation`, `@consola/runner-protocol` and harness-core's
@@ -41,7 +42,8 @@ below.
   runtime and its composition, the harnesses the host registers, the
   CLI-credentials guard and the stand-ins ("The thread runtime"), and Consola's
   MCP server's credentials and tools (`consolaMcp.ts`, with the checkout's
-  changes read with git, `checkoutChanges.ts`). It may import
+  changes read with git, `checkoutChanges.ts`), and a conversation's own
+  worktree (`worktrees.ts`, `makeWorktreeHost`, which the machine host composes). It may import
   them (by package name, or `@consola/orchestration/<path>.ts` for a module of
   the orchestration, below) and `core/`, never `adapters/`.
 - `src/adapters/` is the server the programs share: the RPC server
@@ -120,7 +122,9 @@ No ring of either program reaches the other's, and no core ring reaches either.
 - `src/testing/` is what tests share: `machine.ts` (a machine of a test's own,
   with fake CLIs), `setup.ts` (Vitest's setup file, which isolates the whole
   test process; "Tests" below), `replay.ts` (sessions whose Claude driver
-  replays one of t3's recorded fixtures; `loadCodexReplay` and
+  replays one of t3's recorded fixtures, its text generation naming every
+  thread `REPLAY_TITLE` and every worktree branch `REPLAY_BRANCH`,
+  `replay-branch`, as a harness formats a name; `loadCodexReplay` and
   `replayCodexDriver` do the same for Codex, on
   `@consola/harness-codex/testing`'s replay adapter), `hostClient.ts` (a raw RPC client
   of the host's wire, `WsRpcGroup`, with none of `@consola/conversation-client`'s
@@ -131,7 +135,8 @@ No ring of either program reaches the other's, and no core ring reaches either.
   `@consola/conversation-client` instead), `replaySession.ts`
   (the session command over a replay, which `session/bin.test.ts` starts with
   node), `replayMachine.ts` (the machine host's command over a replay, which
-  `machine/adapters/machineServer.test.ts` starts with node; with
+  `machine/adapters/machineServer.test.ts` starts with node, and which takes
+  `--worktrees-dir` as the machine host does; with
   `CONSOLA_TEST_OUTBOUND_FILE=<file>` it appends every frame the replay's
   adapter sends the SDK to that file, a JSON line each; with
   `CONSOLA_TEST_REPLAY_PACE_MS` each recorded frame waits before it is
@@ -462,6 +467,7 @@ type ThreadHandle = {
   children: ChildThreads | null; // threads a program's addition started (an agent run's agents)
   sideChats: SideChats | null; // the session's side chats, null for an agent run's session
   subagents: SubagentThreads | null; // its subagents' threads, read-only, null for an agent run's session
+  worktrees: SessionWorktrees | null; // its own worktree's setup, where its program makes worktrees
 };
 
 type ThreadServerView = {
@@ -629,6 +635,16 @@ type ThreadServerView = {
   whose turn they run in, beside the one that started them, and Codex keeps
   each on the thread of the one that started it. `null` for a session a program
   added threads to (an agent run's).
+- **A message that defers its start for a worktree** (`message.dispatch` with
+  `dispatchMode.type` `defer_start`, `@consola/conversation/worktrees`) would
+  leave its run `preparing` until something makes the worktree. So `dispatch`
+  refuses one with `WorkspaceStartRefused`, in words, wherever the program
+  hands in no worktree policy (`OpenPolicy.worktrees`: the session host, and a
+  machine host started with no worktrees folder), and otherwise only where the
+  policy's check lets it run (`decideWorkspaceStart`, "A conversation's own
+  worktree", below), read from a fresh snapshot, one such message at a time.
+  `worktrees` is that policy's setup for the session's own thread (its
+  progress and the setup card's actions), null without one.
 
 ## The WebSocket server
 
@@ -761,9 +777,19 @@ port does not close an idle chat.
   (`@consola/conversation/sideChats`: the session's side chats, then
   the list again as it changes, `ThreadHandle.sideChats`; none for a session
   that offers none), which a client finds them by, since t3's client read
-  them from its shell, which the host no longer serves; and
+  them from its shell, which the host no longer serves;
   `running.subscribeServers`, `running.stopServer` and `running.stopCommand`
-  ("What the agent has running", below). Nothing else of t3's
+  ("What the agent has running", below); and Consola's own
+  `worktrees.subscribeSetup` and `worktrees.setupAction`
+  (`@consola/conversation/worktrees`: the preparation of the worktree the
+  session's first message asked for, as its stages go, and the setup card's
+  actions, `ThreadHandle.worktrees`), for the session's own thread alone
+  (another thread, a side chat or a subagent's thread included, is
+  `EnvironmentAuthorizationError`), and refused as a method the host does not
+  serve (`NotOfferedByHost`) where its program makes no worktrees.
+  `projects.searchEntries` searches the folder the conversation works in now:
+  its thread's worktree, else the session's folder (the client names the
+  session's folder, as its config says). Nothing else of t3's
   `projects.*` is served: no content search,
   listing or write. Whether a tool that writes may run is the person's,
   asked by the frame (`@consola/conversation-ui`, "MCP apps"); the host checks
@@ -801,10 +827,13 @@ port does not close an idle chat.
   same thread, which the composer's `/clear` arms; `message.dispatch`
   carries it to the orchestration as it is), `commandOutputStreaming` (it
   serves `orchestration.subscribeCommandOutput`) and, where the session offers
-  them, `sideChats` (`/side` and `/btw`, `ThreadHandle.sideChats`) and
+  them, `sideChats` (`/side` and `/btw`, `ThreadHandle.sideChats`),
   `subagentThreads` (its subagents' threads may be followed and their items
-  read, `ThreadHandle.subagents`; an agent run's session offers neither): what
-  the host does not serve, a client does not offer. Its auth descriptor is its access's (the session
+  read, `ThreadHandle.subagents`; an agent run's session offers neither) and
+  `worktrees` (a worktree its first message may ask for,
+  `ThreadHandle.worktrees`: the machine host's, started with a worktrees
+  folder): what the host does not serve, a client does not offer. Its auth
+  descriptor is its access's (the session
   host's says a bearer pass lets a client in).
 - **Before the socket** (`src/adapters/hostHttp.ts`). A client connects to a
   backend on another origin as t3's web app connected to a desktop's secondary
@@ -2107,6 +2136,32 @@ core's (`adapters/mcpHttp.ts`, `core/mcpProtocol.ts`), the tools for a calling t
   session's links, since a live cloud session draws no app and the card's facts and its sharing
   choice must not come from the sandbox. The machine host does not list it: a Mac session's
   servers are on the person's own loopback, with no sandbox to cross and nobody to share with.
+- **The worktree tools** (`core/worktrees.ts`, `runtime/worktrees.ts`), for the machine host
+  started with `--worktrees-dir` alone, listed after the apps (`extra`), each answered for the
+  calling thread only where it is a session's own (a side chat's or an agent's thread is refused):
+  - `consola_worktree_handoff` (`branch?`, `baseRef?`, `startFromOrigin?`, `continuationPrompt?`):
+    moves a conversation that works in its own folder into a new worktree, as t3's
+    `performHandoff` did: refused for a thread that already has one, a session folder that is
+    itself a worktree, a preparation under way, or a branch that exists; the branch under
+    `consola/` (the given name, else one generated from the continuation, else a temporary one),
+    from the root's current branch, fetched from its remote by default; the folder claimed and
+    made; then the tool answers, and only once the turn that called it has recorded the call as
+    done (or no turn runs, `handoffSettled`; `HANDOFF_SETTLE_TIMEOUT`, 15 s, at most) is the
+    thread bound, compare-and-set on none, with the continuation queued in the same commit
+    (`continuation`, the agent's message through Consola's tools), which ends the turn (the detach)
+    and starts the next one there: bound while its own call was under way, the call would read as
+    stopped (`moveWhenSettled`). One per thread at a time, a first message's worktree refused
+    meanwhile; a failure before the binding, or a move that never comes, takes the worktree and
+    branch back. Its worktree checks out no submodule, as a first message's does, which its description
+    says, with `git submodule update --init` for an agent that needs them. Its description tells
+    agents to use it instead of making a worktree themselves.
+  - `consola_worktree_status`: where the conversation works (its folder, whether it is a worktree,
+    its branch, the project's root). `consola_worktree_list`: the repository's branches and where
+    each is checked out (`query`, `limit`). Both read only.
+  Claude's own `EnterWorktree` and `ExitWorktree` are off in every conversation ("Harness records
+  become instances"); a `git worktree add` through the shell still works, which the handoff's
+  wording steers agents away from, and no more. `consola_show_changes` reads the conversation's
+  worktree once it has one (`conversationFolder`).
 - **The session host** serves it on its own port, beside the pass's routes (`/mcp`, the session
   access's `route`), an agent run's tools listed after the apps (`extra`). An interactive session's
   credentials say they serve `consola-apps` alone (`SESSION_CAPABILITIES`), so no harness adds
@@ -2155,7 +2210,8 @@ core's (`adapters/mcpHttp.ts`, `core/mcpProtocol.ts`), the tools for a calling t
   included file define a required clean filter and a process filter, none of which runs; which
   filters a config defines, and a partial clone refused with a git older than 2.44),
   `machine/adapters/mcpListener.test.ts` (the loopback port: a credential as t3 asks for one, the
-  changes of its session's checkout, refusals, every other path `404`, a revoked token),
+  changes of its session's checkout, refusals, every other path `404`, a revoked token; the
+  worktree tools listed after the apps and called for the token's session),
   `session/adapters/mcpRoute.test.ts` (the session host's route) and
   `machine/adapters/machineServer.test.ts` (over the MCP app fixture with its calls made
   Consola's, from a stand-in and from the host's own server on its loopback port: both apps
@@ -2361,7 +2417,7 @@ own:
 | What goes out | the lines on stdout the runner reads | nothing: one ready line for main |
 
 ```
-consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/host.sock>] [--end-with-stdin]
+consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/host.sock>] [--worktrees-dir <dir>] [--end-with-stdin]
 ```
 
 - **It ends with its parent.** SIGTERM or SIGINT closes every session, then the composition, and
@@ -2424,7 +2480,13 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   `parseThreadSegmentFromAttachmentId`, as `threadHtmlRenderAttachmentIds` checks one, and its kind
   `McpAppSnapshot`'s `-html`), never another thread's, an image or an upload; anything else (a
   session not open, such an id, a document no row names, one not saved or not UTF-8) is a `404`,
-  and any method but `GET` a `405`. A refusal's
+  and any method but `GET` a `405`; and `GET /machine/worktrees`
+  (`MACHINE_WORKTREES_PATH`, for a host started with `--worktrees-dir`, a `404`
+  otherwise) answers every thread's worktree in the record, archived ones
+  included, with its parent thread, and the folders a preparation or a handoff
+  has claimed but not yet bound or removed (`{ worktrees: [{ threadId,
+  parentThreadId, worktreePath }], preparing: [path] }`), which main reads
+  before it takes a folder under its worktrees folder for an orphan. A refusal's
   body is `@consola/runner-protocol`'s `MachineRefusal` (`{ error, question? }`). Opening an open
   session again on the same harness and folder answers it as it is, where the folder-trust rule
   lets it go on.
@@ -2451,7 +2513,12 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   folder: `CLAUDE_CONFIG_DIR` or `CODEX_HOME`) and `launchArgs` (the extra arguments as t3's
   launch-argument text, each kept whole, `launchArgsOf`); for sessions that load nothing from
   their folder (below, "Folder trust"), the instance `nofolder-<id>`, the same with its harness's
-  `withoutFolder` added (Claude's `settingSources: ["user"]`). A record that pins nothing leaves them
+  `withoutFolder` added (Claude's `settingSources: ["user"]`). Every Claude instance, either kind,
+  also carries `disallowedTools: ["EnterWorktree", "ExitWorktree"]` (`CLAUDE_DISALLOWED_TOOLS`,
+  the harness's `everyInstance`): Claude Code's own worktree tools move its process into a folder
+  nothing follows, so a conversation moves to a worktree only through the host's handoff ("A
+  conversation's own worktree"). A replay never sees it: the replay kit's adapter runs on its own
+  default settings. A record that pins nothing leaves them
   empty, which t3 resolves as the ambient environment does (the CLI on the `PATH`, the inherited
   config folder). The open writes the instance into t3's settings (`providerInstances`) when it is
   not there as it is, and waits for t3's provider list to name it: the composition hydrates every
@@ -2575,6 +2642,62 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
 
   A session with a tool policy never reaches the machine host: those stay terminal sessions,
   launched `--restricted` (`apps/desktop/docs/terminals.md`, "Never Type Into a Confirmation Menu").
+- **A conversation's own worktree** (`runtime/worktrees.ts`, `core/worktrees.ts`). Only a host
+  started with `--worktrees-dir <dir>` (main's managed folder, `~/.consola/worktrees`) makes one,
+  always a direct child of that folder; without the flag it offers no tools and no `worktrees`
+  capability, and refuses a message that asks. The thread's `worktreePath` and `branch` are the
+  one record of where it works (main follows them); the project and the folder answer stay keyed
+  on the session's folder.
+  - **Only a first message asks** (`defer_start` with `ConversationWorkspaceStart`), and the
+    handle lets it through only where `decideWorkspaceStart` says: the session's own thread, no
+    worktree yet, the session's folder a repository's top folder that is not itself a worktree
+    (asked of git), a base that is a plain name (`isSafeBaseRef`: no leading dash, space or
+    revision syntax, since it reaches git's arguments). An existing worktree must be of the same
+    repository (`--git-common-dir`) and its own top folder, directly under the worktrees folder,
+    by real paths. Other messages to the thread wait while one is decided, so none lands between
+    the check and the dispatch.
+  - **A run found `preparing` with nothing preparing it** (after a restart) is let go where its
+    worktree is bound and still there, else prepared again (`WorktreeHost.watch`).
+  - **The preparation** is t3's `prepareInBackground` cut down (no task folders, setup scripts or
+    t3 settings): a temporary `consola/<8 hex>` branch, renamed from the first message once a
+    name is generated (from the project's root, `BRANCH_NAME_TIMEOUT`, always under `consola/`),
+    in a folder `<repository>-<8 hex>` claimed before git makes it. Its traps:
+    - `createWorktree` always gets an explicit path: `path: null` means t3's nested layout.
+    - No submodule is checked out (`submodules: 'none'`): main keeps a tree with a nested
+      repository and never forces the removal git refuses for a submodule, so one checked out
+      would keep the tree for good, and a freshly fetched `.gitmodules` would choose what is
+      cloned. An agent that needs them runs `git submodule update --init` itself.
+    - Every git command runs with the repository's hooks off (`RepositoryHooks` `none`), so no
+      hook of a freshly fetched branch runs.
+    - The binding (`thread.metadata.update`) and the branch's rename are compare-and-sets, the
+      rename remembering the name git took (`renameTemporaryBranch`), so a race fails the
+      preparation rather than overwriting another's.
+    - A remote that cannot be reached starts the worktree from its branch as last fetched, else
+      the local base, the fetch stage a warning.
+    - Whatever fails or is cancelled before `prepared-run.release` takes back what this
+      preparation made (`takeBackWorktree`: the worktree with `force`, since no agent ran in it,
+      and its branch even where the worktree could not go) and the binding, then fails the run in
+      words, releases it in place where the person chose the current checkout, or leaves it
+      `preparing` where the session closed, for the next open to prepare again.
+  - **A Stop of a run that waits on its worktree never reaches the orchestration**
+    (`OpenWorktrees.stop`): it stops the preparation, takes back what it made and fails the run in
+    words. Interrupted, a run that never started would hold every later message for a worktree,
+    and `prepared-run.retry` takes only a failed run. The failure is a validation error, not
+    retryable, so conversation-ui offers no Resend: the setup card is the way on, and a message
+    sent meanwhile waits for it.
+  - **The setup card's actions** (`worktrees.setupAction`): `cancel` interrupts the preparation
+    (refused once the run is being let go), `retry` is `prepared-run.retry` on the failed run, and
+    `current-checkout` cancels or retries, then releases the run in place.
+  - **The agent's tools** (below, "Consola's MCP server and its apps") hand off, read and list.
+  - **What it never does.** It never touches the orchestration's own worktrees folder setting
+    (`worktreesDirectory`), and never restores a worktree that went missing: only main rebuilds a
+    folder a session names, at its recorded commit. A turn in a worktree loads its project's
+    configuration from the root, never from the worktree's branch: Claude's `projectConfigRoot`
+    (`packages/harness-claude/AGENTS.md`; a Claude Code that does not know the option refuses it
+    and fails the turn rather than ignoring it), and Codex's untrusted folders
+    (`packages/harness-codex/AGENTS.md`, "A thread in a worktree"). Its title is generated from
+    the root too.
+  - **Main's view**: `GET /machine/worktrees` ("Main's calls", above).
 - **Settings of harnesses it does not register.** The settings file is the machine host's own, in
   its state folder, and only it writes instances there, from records of the drivers it runs: no
   instance of a harness it does not register is ever in it, so `HOST_SETTINGS_FORMS` (all five
@@ -2660,7 +2783,23 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   approval asked and answered on the session's thread) and over made-up records (another session's,
   a fork's, a loop, one too deep), and `adapters/rpcServer.test.ts` the socket (one followed as it
   works, its items and an image it opened read, a relative path's not, uploads and app requests
-  refused). That a no's turn hands the SDK `settingSources:
+  refused). A conversation's own worktree: the machine host
+  started with `--worktrees-dir` makes the first message's worktree (the session's config says
+  `worktrees`, the folder directly under the worktrees folder on `consola/replay-branch`, and
+  `GET /machine/worktrees` names it with nothing claimed left), and serves its setup to its own
+  session's socket alone (another session's is refused both methods), while one started without it
+  answers that route `404`; `runtime/worktrees.test.ts`, on t3's orchestration over replays in
+  real repositories: the first message's worktree (bound before its run starts, renamed, the card
+  heard to its end, nothing in the orchestration's own worktrees folder and its setting never
+  written, an existing worktree outside the folder or of another repository and a branch it names
+  refused), a cancel that takes the worktree and branch back and fails the run then a retry, the
+  current checkout chosen mid-way, a Stop mid-way, a run found preparing as the watcher starts, an
+  existing worktree, a base fetched from a local bare origin, and a handoff whose continuation runs
+  the next turn in the worktree (`multi_turn_restart`, its second prompt offered as the agent's),
+  `consola_show_changes` reading the worktree, and handoffs refused for a thread already moved and
+  a thread that is not a session's; `core/worktrees.test.ts` the names, the decision's every
+  refusal, the listings and the readers; `runtime/threadRuntime.test.ts` the session host refusing
+  a deferred start. That a no's turn hands the SDK `settingSources:
   ["user"]` is harness-claude's test (`ClaudeAdapterV2.test.ts`, with title generation's in
   `ClaudeTextGeneration.test.ts`): the replay stands in for the adapter here.
   `machine/machineBundle.test.ts` builds the

@@ -453,3 +453,73 @@ socket is running any binary as the person, so:
   a ⌘-click; and its menu, with "Open links in" left on the default
   browser, opens it in the session's Browser tab, in the default browser,
   or copies it to the clipboard.
+
+## A Conversation Can Work in Its Own Worktree
+
+A first message may ask the machine host for a worktree of the
+conversation's own (`packages/host/AGENTS.md`, "A conversation's own
+worktree"). Its run waits `preparing` until the host has made the worktree
+and bound the thread to it, then starts there.
+
+- **Only in main's managed folder.** Main starts the host with
+  `--worktrees-dir` (`WorktreeService.worktreeRoot`, made first, left out when
+  it cannot be made), so every conversation's worktree is a direct child of
+  the folder cleanup manages, `<repo>-<8 hex>` on a `consola/` branch named
+  from the first message. A host started without it makes none, and the pane
+  offers none.
+- **The thread says where it works; main follows.** The host binds the
+  thread (`worktreePath`, `branch`) and main follows that into `agentCwd`
+  ("Git State Belongs to the Checkout"). `ConversationService.sessionFolder`
+  stays `cwd`, so the host's project and the folder answer stay keyed on the
+  session's folder.
+- **One way in.** The agent's `consola_worktree_handoff` moves a running
+  conversation into a new worktree, the next turn there;
+  `consola_worktree_status` and `consola_worktree_list` only read. They are
+  the machine host's, for a session's own thread, never a side chat's.
+  Claude's own `EnterWorktree` and `ExitWorktree` are off in every
+  conversation, since they move the process into a folder nothing follows. A
+  `git worktree add` through the shell still works; the handoff's description
+  only steers agents away from it.
+- **A worktree's branch is not trusted.** It may hold commits the person
+  never saw, so a Claude thread there loads project settings, hooks,
+  `.mcp.json` and skills from the project root (`projectConfigRoot`: a Claude
+  Code that does not know the option fails the turn rather than load the
+  branch's), and a Codex thread holds the worktree and its repository
+  untrusted, though the branch's skills still load
+  (`packages/harness-codex/AGENTS.md`, "A thread in a worktree"). No hook of
+  the repository runs while the worktree is made, and no submodule is checked
+  out: one would be a nested repository, which keeps the tree from every
+  cleanup rule. An agent that runs `git submodule update --init` itself gets
+  exactly that.
+- **Main rebuilds; the host never restores.** A worktree that went missing
+  comes back only through main's rebuild before an open ("Worktrees Are
+  Removed, Sessions Stay"), at its recorded commit. Main reads the host's
+  worktrees (`GET /machine/worktrees`, main's alone) before it removes one,
+  and stopping a session (`SessionRemover.stop`) closes its conversation on
+  the host.
+- **The checkout strip** (conversation-ui's "The checkout strip") sits under
+  an empty conversation's box: Current checkout, New worktree (from a base
+  among the repository's branches, with "Start from origin" only where there
+  is a remote) and Previous worktree (the managed worktree of the same
+  repository that another session was last active in). Main decides what is
+  offered (`conversation:checkout-options`): a worktree only on a host
+  started with the folder, for a repository's top folder that is not itself a
+  worktree; a folder that is no repository gets no strip. It starts on the
+  workspace's choice (`Workspace.conversationCheckout`, Settings › General,
+  "New conversations start in"), holds each session's choice in memory until
+  the session goes (`checkoutChoice.ts`), and takes no keyboard.
+- **Never the current checkout by default.** Where the workspace's choice is
+  New worktree and main's options are not read yet, the first message waits
+  (Try again once the read failed): sent, it would start the agent in the
+  checkout the person chose to keep apart.
+- **The setup card** above the box shows the stages, with Cancel and "Work in
+  the current checkout" while the worktree is made, and Retry and "Work in the
+  current checkout" after a failure, which it reads from the thread, so a
+  restart still shows it. A Stop during the setup fails the run, so the card
+  can act. From the first message on there is no strip: the info panel and
+  the sidebar say where the conversation works. The website's demo draws
+  neither.
+- **Tests.** `conversation-worktree.spec.ts` runs it in the real app on the
+  real host over a replay, through the worktree's removal with its deleted
+  session, an orphan left by the sweep until Clean up now, and a removal a
+  delete wanted taken once the process that kept it left.

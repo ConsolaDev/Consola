@@ -1566,6 +1566,180 @@
   }
 }
 
+/*
+ * The worktree a first message waits on (`WorktreeSetupCard`): a card of its own above the message
+ * box, outlined all round and wholly above it, so its last stage is never under the box, in the
+ * box's own greys. Only a mark carries a colour: the setup's worktree and the stage under way in
+ * the accent, a failure's cross in red.
+ */
+.consola-conversation .cui-worktree-setup {
+  position: relative;
+  flex: none;
+  margin: 0 0 var(--space-2);
+  padding: var(--space-1) var(--space-2) var(--space-2) var(--space-3);
+  border: 1px solid var(--gray-a4);
+  border-radius: var(--radius-4);
+  background: var(--gray-a2);
+  background-clip: padding-box;
+  font-size: var(--font-size-1);
+  line-height: var(--line-height-1);
+}
+
+.consola-conversation .cui-worktree-setup-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-height: var(--space-6);
+}
+
+.consola-conversation .cui-worktree-setup-mark {
+  display: inline-flex;
+  flex: none;
+  color: var(--accent-11);
+}
+
+.consola-conversation .cui-worktree-setup[data-phase="failed"] .cui-worktree-setup-mark {
+  color: var(--red-11);
+}
+
+.consola-conversation .cui-worktree-setup-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+  min-width: 0;
+  margin: 0;
+}
+
+.consola-conversation .cui-worktree-setup-title {
+  color: var(--gray-12);
+  font-weight: var(--font-weight-medium);
+}
+
+.consola-conversation .cui-worktree-setup-place {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--gray-11);
+  font-family: var(--code-font-family);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.consola-conversation .cui-worktree-setup-moves {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+
+.consola-conversation .cui-worktree-setup-move {
+  display: contents;
+}
+
+/* Radix's ghost button reaches past its box by its padding; here it keeps to the card. */
+.consola-conversation .cui-worktree-setup-choice {
+  margin: 0;
+}
+
+.consola-conversation .cui-worktree-setup-stages {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: var(--space-1) 0 0;
+  padding: 0 0 0 calc(16px + var(--space-2));
+  list-style: none;
+}
+
+.consola-conversation .cui-worktree-setup-stage {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 20px;
+  color: var(--gray-11);
+}
+
+.consola-conversation .cui-worktree-setup-stage[data-status="pending"] {
+  color: var(--gray-9);
+}
+
+.consola-conversation .cui-worktree-setup-stage-mark {
+  display: inline-flex;
+  flex: none;
+  color: var(--gray-10);
+}
+
+.consola-conversation .cui-worktree-setup-stage-mark > svg {
+  width: 14px;
+  height: 14px;
+}
+
+.consola-conversation
+  .cui-worktree-setup-stage[data-status="running"]
+  .cui-worktree-setup-stage-mark {
+  color: var(--accent-11);
+}
+
+.consola-conversation
+  .cui-worktree-setup-stage[data-status="failed"]
+  .cui-worktree-setup-stage-mark {
+  color: var(--red-11);
+}
+
+.consola-conversation
+  .cui-worktree-setup-stage[data-status="warning"]
+  .cui-worktree-setup-stage-mark {
+  color: var(--amber-11);
+}
+
+.consola-conversation .cui-worktree-setup-stage-name {
+  min-width: 0;
+}
+
+.consola-conversation .cui-worktree-setup-stage-detail {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--gray-10);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.consola-conversation .cui-worktree-setup-reason {
+  margin: var(--space-1) 0 0;
+  padding-left: calc(16px + var(--space-2));
+  color: var(--gray-11);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.consola-conversation .cui-worktree-setup-refusal {
+  padding: var(--space-1) 0 0 calc(16px + var(--space-2));
+  color: var(--red-11);
+}
+
+/* It comes in once, as the usage-limit strip does, and the stage under way turns its ring. */
+@media (prefers-reduced-motion: no-preference) {
+  .consola-conversation .cui-worktree-setup {
+    animation: cui-limit-in 220ms ease-out both;
+  }
+
+  .consola-conversation .cui-worktree-setup .cui-spinner-arc {
+    transform-box: view-box;
+    transform-origin: 8px 8px;
+    animation: cui-spin 900ms linear infinite;
+  }
+}
+
+@keyframes cui-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* The files attached to a message, at the card's top, above the text. */
 .consola-conversation .cui-composer-attachments {
   margin: 0;
@@ -2287,6 +2461,175 @@
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
+}
+
+/*
+ * Where the conversation works (`CheckoutStrip`): a quiet row under the message box, in the box's
+ * own inset, its chips drawn as the access mode's chip is (ghost, 26px, `--gray-11`). On a narrow
+ * pane its parts wrap; a long name is cut short, never the row widened.
+ */
+.consola-conversation .cui-checkout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+  padding: var(--space-1) var(--space-2) 0;
+  color: var(--gray-11);
+  font-size: var(--font-size-1);
+  line-height: var(--line-height-1);
+}
+
+.consola-conversation :is(.cui-checkout-chip, .cui-checkout-said, .cui-checkout-branch) {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 auto;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  height: 26px;
+  white-space: nowrap;
+}
+
+.consola-conversation :is(.cui-checkout-chip, .cui-checkout-said) {
+  padding: 0 var(--space-2);
+}
+
+.consola-conversation .cui-checkout-chip {
+  border: 0;
+  border-radius: var(--radius-2);
+  background: transparent;
+  color: var(--gray-11);
+  font: inherit;
+  cursor: pointer;
+}
+
+.consola-conversation .cui-checkout-chip:is(:hover, [data-state="open"]) {
+  background: var(--gray-a3);
+  color: var(--gray-12);
+}
+
+.consola-conversation .cui-checkout-chip:focus-visible {
+  outline: 2px solid var(--focus-8);
+  outline-offset: -1px;
+}
+
+.consola-conversation
+  .cui-checkout
+  :is(.cui-checkout-chip, .cui-checkout-said, .cui-checkout-branch)
+  > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.consola-conversation .cui-checkout-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* What the choice works on (a branch, a worktree's folder): quieter than the choice itself. */
+.consola-conversation :is(.cui-checkout-branch, .cui-checkout-detail) {
+  color: var(--gray-10);
+}
+
+.consola-conversation .cui-checkout-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Read only: said, never pressed. */
+.consola-conversation .cui-checkout[data-locked] .cui-checkout-said {
+  padding-right: 0;
+}
+
+.consola-conversation .cui-checkout-origin {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: var(--space-2);
+  height: 26px;
+  padding: 0 var(--space-1);
+}
+
+.consola-conversation .cui-checkout-origin > label {
+  cursor: pointer;
+}
+
+/*
+ * The base picker's panel, above its chip: the model picker's search row, then the branches, one
+ * row each as its models are. A portal of its own, so it carries the root class too. Pixels, as
+ * the model picker's are.
+ */
+.consola-conversation.cui-checkout-popover {
+  --popover-content-padding: 0;
+  display: flex;
+  flex-direction: column;
+  width: 320px;
+  max-width: calc(100vw - 20px);
+  height: auto;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--radius-4);
+}
+
+.consola-conversation .cui-checkout-bases {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: min(280px, calc(var(--radix-popover-content-available-height, 100vh) - 64px));
+  min-height: 0;
+  padding: var(--space-1);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.consola-conversation .cui-checkout-bases:empty {
+  display: none;
+}
+
+.consola-conversation .cui-checkout-base {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-2);
+  color: var(--gray-12);
+  font-size: var(--font-size-2);
+  cursor: pointer;
+  user-select: none;
+}
+
+.consola-conversation .cui-checkout-base > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--gray-a10);
+}
+
+.consola-conversation .cui-checkout-base[aria-selected="true"] {
+  background: var(--gray-a3);
+}
+
+.consola-conversation .cui-checkout-base-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.consola-conversation .cui-checkout-bases-note {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  color: var(--gray-a11);
+  font-size: var(--font-size-1);
 }
 
 /*

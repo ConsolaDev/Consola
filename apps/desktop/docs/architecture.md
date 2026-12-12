@@ -55,7 +55,7 @@ Bridge services are in `src/renderer/services/`:
 - `gitBridge.ts` - Git status
 - `browserBridge.ts` - In-app browser tabs and page actions
 - `labsBridge.ts` - Which hidden sections this computer turned on
-- `conversationBridge.ts` - A session's conversation on the machine host: a port to it, the person's folder answers, an MCP app's document address, and a picture an answer embeds by its path
+- `conversationBridge.ts` - A session's conversation on the machine host: a port to it, the person's folder answers, an MCP app's document address, a picture an answer embeds by its path, and where an empty conversation may start its work (`checkoutOptions`)
 
 The website's demo runs the renderer against a hand-written stand-in for the
 whole bridge (`apps/website/demo/mock.ts`, typed by `DemoBridge` to hold every
@@ -131,11 +131,11 @@ All channel names are defined in `src/shared/constants.ts`. Key patterns:
 - `dialog:*` - Native dialogs
 - `app:*` - The machine Consola runs on: its name (`app:get-computer-name`), read once per run
 - `open-in:*` - "Open in" a session's folder: the apps main found (`open-in:list`), and opening one (`open-in:open`), which main checks first
-- `worktree-cleanup:*` - Cleanup preview, "Clean up now", history, and a deleted session's outcome
+- `worktree-cleanup:*` - Cleanup preview (with what no session uses, when the person asks), "Clean up now" (with the orphans the person confirmed), history, and a deleted session's outcome
 - `browser:*` - In-app browser tabs, page actions and snapshots; every id is checked against the sender's workspace
 - `secrets:*` - A workspace's secret names and bindings (never a value); bind and unbind
 - `automations:check-server` - Check server: start a factory server once, on a person's press, and list its tools
-- `conversation:*` - A port to a session's conversation on the machine host, which main builds from its own records, the person's answer to a folder question, a picture an answer embeds by its path (`conversation:read-image`), where an MCP app's saved document is served for the window (`conversation:app-document-address`), and the CLI's own sign-in for a session's harness (`conversation:sign-in`, by the session and its failed run)
+- `conversation:*` - A port to a session's conversation on the machine host, which main builds from its own records, the person's answer to a folder question, a picture an answer embeds by its path (`conversation:read-image`), where an MCP app's saved document is served for the window (`conversation:app-document-address`), where an empty conversation may start its work (`conversation:checkout-options`), and the CLI's own sign-in for a session's harness (`conversation:sign-in`, by the session and its failed run)
 
 Every terminal message carries `instanceId`; there is one terminal per session.
 

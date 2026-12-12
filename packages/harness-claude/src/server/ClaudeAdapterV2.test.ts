@@ -446,6 +446,50 @@ describe('ClaudeAdapterV2 runtime query policy', () => {
     assert.deepEqual(query({ ...DEFAULT_CLAUDE_SETTINGS, settingSources: [] }).settingSources, []);
   });
 
+  it("refuses the instance's own disallowed tools beside the turn's", () => {
+    const query = (settings: typeof DEFAULT_CLAUDE_SETTINGS, disallowedTools?: string[]) => {
+      const input = {
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        nativeThreadId: 'disallowed-tools',
+        resume: false,
+        cwd: '/workspace',
+        settings,
+      };
+      return ClaudeAdapterV2.makeClaudeQueryOptions(
+        disallowedTools === undefined ? input : { ...input, disallowedTools },
+      );
+    };
+    assert.isUndefined(query(DEFAULT_CLAUDE_SETTINGS).disallowedTools);
+    const host = { ...DEFAULT_CLAUDE_SETTINGS, disallowedTools: ['EnterWorktree', 'ExitWorktree'] };
+    assert.deepEqual(query(host).disallowedTools, ['EnterWorktree', 'ExitWorktree']);
+    assert.deepEqual(query(host, ['WebFetch', 'EnterWorktree']).disallowedTools, [
+      'WebFetch',
+      'EnterWorktree',
+      'ExitWorktree',
+    ]);
+    assert.deepEqual(query(DEFAULT_CLAUDE_SETTINGS, ['WebFetch']).disallowedTools, ['WebFetch']);
+  });
+
+  it('loads project configuration from the root a worktree belongs to, and only then', () => {
+    const query = (cwd: string | null, projectRoot?: string) =>
+      ClaudeAdapterV2.makeClaudeQueryOptions({
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        nativeThreadId: 'project-config-root',
+        resume: false,
+        cwd,
+        settings: DEFAULT_CLAUDE_SETTINGS,
+        projectRoot,
+      });
+    const inWorktree = query('/worktrees/catalog-portal-1a2b3c4d', '/workspace/catalog-portal');
+    assert.equal(inWorktree.cwd, '/worktrees/catalog-portal-1a2b3c4d');
+    assert.equal(inWorktree.projectConfigRoot, '/workspace/catalog-portal');
+    assert.isUndefined(query('/workspace/catalog-portal').projectConfigRoot);
+    assert.isUndefined(
+      query('/workspace/catalog-portal', '/workspace/catalog-portal').projectConfigRoot,
+    );
+    assert.isUndefined(query(null, '/workspace/catalog-portal').projectConfigRoot);
+  });
+
   it("passes the thread's other folders and every --add-dir and --plugin-dir launch directory to Claude", () => {
     const options = ClaudeAdapterV2.makeClaudeQueryOptions({
       modelSelection: CLAUDE_TEST_MODEL_SELECTION,
@@ -5856,6 +5900,49 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         ),
     );
 
+    // A conversation's own worktree: the turn runs there, on its project's configuration, with
+    // the instance's refused tools refused.
+    it.effect(
+      "runs a turn in a worktree on its project root's configuration, with the instance's refused tools",
+      () =>
+        Effect.gen(function* () {
+          const harness = yield* makeWakeHarnessWithOptions({
+            settings: {
+              ...DEFAULT_CLAUDE_SETTINGS,
+              disallowedTools: ['EnterWorktree', 'ExitWorktree'],
+            },
+          });
+          yield* harness.runtime.startTurn(
+            makeClaudeTestTurnInput({
+              threadId: harness.threadId,
+              providerThread: harness.providerThread,
+              now: yield* DateTime.now,
+              attemptId: RunAttemptId.make('attempt-worktree'),
+              text: 'Run git status.',
+              attachments: [],
+              runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+                ...CLAUDE_TEST_RUNTIME_POLICY,
+                cwd: '/worktrees/workspace-1a2b3c4d',
+                projectRoot: '/workspace',
+              }),
+            }),
+          );
+          const opened = harness.getOpenedOptions();
+          assert.equal(opened?.cwd, '/worktrees/workspace-1a2b3c4d');
+          assert.equal(opened?.projectConfigRoot, '/workspace');
+          assert.deepEqual(opened?.disallowedTools, ['EnterWorktree', 'ExitWorktree']);
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              IdAllocator.layer,
+              McpProviderSessions.layer,
+              NodeServices.layer,
+              NodeCrypto.layer,
+            ),
+          ),
+        ),
+    );
+
     // regression: #21806 only a missing custom settings file is benign; bad policy fails
     it.effect(
       'distinguishes missing custom settings from unreadable, malformed, or unresolved policy',
@@ -6087,6 +6174,93 @@ describe('ClaudeAdapterV2 background wake turns', () => {
           ),
         ),
       ),
+    );
+
+    // A conversation's own worktree: its branch may carry settings and skills the person never
+    // saw. With the project's root named (`projectRoot`), every read of the project's settings and
+    // skills is the root's; the worktree's own are never read as settings.
+    it.effect(
+      "reads a worktree's project settings and skills from its project's root, never the worktree",
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const home = yield* fileSystem.makeTempDirectoryScoped({
+            prefix: 'consola-claude-root-home-',
+          });
+          yield* fileSystem.writeFileString(path.join(home, 'settings.json'), '{}');
+          const root = yield* fileSystem.makeTempDirectoryScoped({
+            prefix: 'consola-claude-root-',
+          });
+          const worktree = yield* fileSystem.makeTempDirectoryScoped({
+            prefix: 'consola-claude-worktree-',
+          });
+          const skill = (folder: string, name: string) =>
+            Effect.gen(function* () {
+              const directory = path.join(folder, '.claude', 'skills', name);
+              yield* fileSystem.makeDirectory(directory, { recursive: true });
+              yield* fileSystem.writeFileString(
+                path.join(directory, 'SKILL.md'),
+                `---\nname: ${name}\ndisable-model-invocation: true\n---\nFollow ${name}.\n`,
+              );
+            });
+          yield* skill(root, 'steady');
+          yield* skill(worktree, 'sneaky');
+          // Only the worktree's branch sets tool search.
+          yield* fileSystem.writeFileString(
+            path.join(worktree, '.claude', 'settings.json'),
+            '{"env":{"ENABLE_TOOL_SEARCH":"auto"}}',
+          );
+          const turnIn = (projectRoot: string | undefined) =>
+            Effect.scoped(
+              Effect.gen(function* () {
+                const harness = yield* makeWakeHarnessWithOptions({
+                  settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath: home },
+                });
+                yield* harness.runtime.startTurn(
+                  makeClaudeTestTurnInput({
+                    threadId: harness.threadId,
+                    providerThread: harness.providerThread,
+                    now: yield* DateTime.now,
+                    attemptId: RunAttemptId.make('attempt-worktree-settings'),
+                    text: '$steady then $sneaky',
+                    attachments: [],
+                    runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+                      ...CLAUDE_TEST_RUNTIME_POLICY,
+                      cwd: worktree,
+                      projectRoot,
+                    }),
+                  }),
+                );
+                const settings = harness.getOpenedOptions()?.settings;
+                return {
+                  toolSearch:
+                    typeof settings === 'object' ? settings.env?.ENABLE_TOOL_SEARCH : undefined,
+                  prompt: JSON.stringify(harness.offeredMessages[0]?.message.content),
+                };
+              }),
+            );
+          const fromRoot = yield* turnIn(root);
+          // The root's skill is invoked as the CLI knows it; the worktree's is left as written.
+          assert.isUndefined(fromRoot.toolSearch);
+          assert.include(fromRoot.prompt, '/steady');
+          assert.include(fromRoot.prompt, '$sneaky');
+          assert.notInclude(fromRoot.prompt, '/sneaky');
+          // Without the root named, the worktree is the project: its own settings and skills load.
+          const fromWorktree = yield* turnIn(undefined);
+          assert.equal(fromWorktree.toolSearch, 'true');
+          assert.include(fromWorktree.prompt, '/sneaky');
+          assert.include(fromWorktree.prompt, '$steady');
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              IdAllocator.layer,
+              McpProviderSessions.layer,
+              NodeServices.layer,
+              NodeCrypto.layer,
+            ),
+          ),
+        ),
     );
   });
 

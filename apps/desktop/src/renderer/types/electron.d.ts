@@ -108,7 +108,11 @@ export interface UsageLimitsAPI {
 
 export interface WorktreeCleanupAPI {
   preview: (request: CleanupPreviewRequest) => Promise<CleanupPreview>;
-  run: (workspaceId?: string) => Promise<CleanupReport>;
+  /**
+   * Clean up now: the rules, what a delete wanted gone, and only the worktrees no session uses
+   * the person confirmed (`orphans`, by folder).
+   */
+  run: (workspaceId?: string, confirmed?: { orphans: string[] }) => Promise<CleanupReport>;
   history: (workspaceId?: string) => Promise<CleanupHistoryEntry[]>;
   isManaged: (dir: string) => Promise<boolean>;
   onDeleted: (callback: (outcome: SessionDeleteOutcome) => void) => () => void;

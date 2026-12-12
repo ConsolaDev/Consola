@@ -51,6 +51,7 @@ import type {
   AttachmentUploadProgress,
   StoredChatAttachment,
 } from '@consola/conversation/attachmentUpload';
+import type { ConversationWorkspaceStart } from '@consola/conversation/worktrees';
 import { derivePendingBackgroundWork } from '../shared/orchestrationV2PendingBackgroundWork.ts';
 import * as SecureRandom from 'effect/crypto/SecureRandom';
 import * as Cause from 'effect/Cause';
@@ -107,6 +108,13 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
   readonly dispatchMode?: 'auto' | 'queue' | 'steer' | 'restart' | 'start';
   /** Start a new provider session; needs the server's `freshContext` capability. */
   readonly freshContext?: boolean;
+  /**
+   * A worktree for the thread, asked for by its first message (`@consola/conversation/worktrees`;
+   * needs the host's `worktrees` capability): the message is sent as a deferred start, whatever
+   * `dispatchMode` says, and its run waits `preparing` until the host has made the worktree and
+   * bound the thread to it. The host refuses it for a thread that has a message or a run already.
+   */
+  readonly workspace?: ConversationWorkspaceStart;
   /** Defaults to true. Callers with their own retry queue opt out so a dead socket fails fast. */
   readonly resendAfterSocketLoss?: boolean;
 }
@@ -469,6 +477,19 @@ export const setThreadInteractionMode = Effect.fn('EnvironmentCommands.setThread
 
 const MANUAL_CONTINUATION_FALLBACK_TEXT = 'Continue where you left off.';
 
+type MessageDispatchCommand = Extract<OrchestrationV2Command, { type: 'message.dispatch' }>;
+
+/** The optional fields a first message that waits on its worktree carries, each only when set. */
+type DeferredStartFields = {
+  -readonly [K in
+    | 'context'
+    | 'idleCompaction'
+    | 'titleSeed'
+    | 'modelSelection'
+    | 'sourcePlanRef'
+    | 'freshContext']?: MessageDispatchCommand[K];
+};
+
 /** Sends the person's message to the thread, resent by its `commandId` after a lost socket. */
 export const startThreadTurn = Effect.fn('EnvironmentCommands.startThreadTurn')(function* (
   input: StartThreadTurnInput,
@@ -479,6 +500,35 @@ export const startThreadTurn = Effect.fn('EnvironmentCommands.startThreadTurn')(
   const resend = input.resendAfterSocketLoss ?? true;
 
   const requestedMode = input.dispatchMode ?? 'auto';
+  if (input.workspace !== undefined) {
+    // Each field the message does not carry is left out, not sent as undefined.
+    const fields: DeferredStartFields = {};
+    if (context) fields.context = context;
+    if (input.message.idleCompaction !== undefined) {
+      fields.idleCompaction = input.message.idleCompaction;
+    }
+    if (input.titleSeed !== undefined) fields.titleSeed = input.titleSeed;
+    if (input.modelSelection !== undefined) fields.modelSelection = input.modelSelection;
+    if (input.sourceProposedPlan !== undefined) fields.sourcePlanRef = input.sourceProposedPlan;
+    if (input.freshContext) fields.freshContext = true;
+    // No delivery intent: on a thread with no active run, an intent starts the message at once,
+    // and the worktree would never be made.
+    return yield* dispatchMessage(
+      {
+        type: 'message.dispatch',
+        commandId,
+        createdBy: 'user',
+        creationSource: input.creationSource ?? 'web',
+        threadId: input.threadId,
+        messageId: input.message.messageId,
+        text: input.message.text,
+        attachments,
+        ...fields,
+        dispatchMode: { type: 'defer_start', workspaceStrategy: input.workspace },
+      },
+      resend,
+    );
+  }
   if (requestedMode === 'start') {
     return yield* dispatchMessage(
       {

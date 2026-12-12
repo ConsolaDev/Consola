@@ -174,6 +174,67 @@ describe('startThreadTurn', () => {
     }).pipe(Effect.provide(SecureRandom.layerWebCrypto)),
   );
 
+  it.effect(
+    'sends a first message that asks for a worktree as a deferred start, whatever its mode',
+    () =>
+      Effect.gen(function* () {
+        const sent: OrchestrationV2Command[] = [];
+        const { supervisor } = yield* supervisorOf(
+          sessionAnswering(sent, () => Effect.succeed({ sequence: 1 })),
+        );
+        const workspace = { type: 'worktree', baseRef: 'main', startFromOrigin: true } as const;
+        for (const dispatchMode of [undefined, 'auto', 'start', 'steer'] as const) {
+          yield* startThreadTurn(
+            dispatchMode === undefined
+              ? { ...message, workspace }
+              : { ...message, dispatchMode, workspace },
+          ).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+        }
+        yield* startThreadTurn({
+          ...message,
+          workspace: {
+            type: 'existing_worktree',
+            worktreePath: '/Users/sprocket/.consola/worktrees/catalog-portal-1a2b3c4d',
+          },
+        }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+
+        expect(sent).toHaveLength(5);
+        for (const command of sent.slice(0, 4)) {
+          expect(command).toMatchObject({
+            type: 'message.dispatch',
+            dispatchMode: { type: 'defer_start', workspaceStrategy: workspace },
+          });
+          // An intent would turn the deferred start into an immediate one on an idle thread.
+          expect(command).not.toHaveProperty('deliveryIntent');
+        }
+        expect(sent[4]).toMatchObject({
+          dispatchMode: {
+            type: 'defer_start',
+            workspaceStrategy: {
+              type: 'existing_worktree',
+              worktreePath: '/Users/sprocket/.consola/worktrees/catalog-portal-1a2b3c4d',
+            },
+          },
+        });
+      }).pipe(Effect.provide(SecureRandom.layerWebCrypto)),
+  );
+
+  it.effect('sends a message with no worktree as it did', () =>
+    Effect.gen(function* () {
+      const sent: OrchestrationV2Command[] = [];
+      const { supervisor } = yield* supervisorOf(
+        sessionAnswering(sent, () => Effect.succeed({ sequence: 1 })),
+      );
+      yield* startThreadTurn(message).pipe(
+        Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+      );
+      expect(sent[0]).toMatchObject({
+        deliveryIntent: 'auto',
+        dispatchMode: { type: 'start_immediately' },
+      });
+    }).pipe(Effect.provide(SecureRandom.layerWebCrypto)),
+  );
+
   it.effect('does not resend a command the host refused', () =>
     Effect.gen(function* () {
       const sent: OrchestrationV2Command[] = [];

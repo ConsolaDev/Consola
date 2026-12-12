@@ -380,7 +380,8 @@ export function installMock() {
     },
     // The demo has no model to write a title with; the name stays as it is.
     regenerateSessionTitle: async () => {},
-    // The demo makes no worktrees, so a delete is only a delete: nothing to report.
+    // The demo makes no worktrees, so a delete is only a delete: nothing to report, and no
+    // worktree to offer removing (an answer to remove one changes nothing).
     previewSessionDelete: async () => ({ worktree: null }),
     deleteSession: async (id, sessionId) => {
       const w = workspace(id);
@@ -923,6 +924,20 @@ export function installMock() {
     appDocumentAddress: async () => null,
     // The page reads no file of the visitor's computer.
     readImage: async () => null,
+    // No host runs, so no conversation gets a worktree of its own: only the current checkout.
+    checkoutOptions: async (sessionId) => {
+      const session = workspaces.flatMap((w) => w.sessions).find((s) => s.id === sessionId);
+      return {
+        folder: session?.cwd ?? '',
+        offersWorktrees: false,
+        current: { branch: null, isWorktree: false },
+        bases: [],
+        defaultBase: null,
+        hasRemote: false,
+        previous: null,
+        defaultChoice: 'current',
+      };
+    },
     // No agent runs, so none is signed out: nothing offers to sign one in.
     signIn: async () => ({ status: 'refused', reason: 'The demo runs no agent.' }),
     cancelSignIn: async () => undefined,

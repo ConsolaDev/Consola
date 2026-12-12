@@ -71,7 +71,33 @@ It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
   `discoverClaudeSkills`, none of the folder's on an instance that loads
   neither `project` nor `local`) read those alone. The machine host sets `["user"]` on an
   instance for folders the person said no to, which then loads nothing from
-  the folder (`packages/host/AGENTS.md`, "Folder trust").
+  the folder (`packages/host/AGENTS.md`, "Folder trust"). Its hidden
+  `disallowedTools` names Claude Code tools the instance's sessions never
+  offer, beside any a turn names (`makeClaudeQueryOptions` joins the two into
+  the SDK's `disallowedTools`): the machine host turns off `EnterWorktree` and
+  `ExitWorktree` on every Claude instance, so a conversation moves to a
+  worktree only through the host's own tool (`packages/host/AGENTS.md`, "A
+  conversation's own worktree"). A turn whose runtime policy names a
+  `projectRoot` other than its `cwd` (a thread in a worktree of its project)
+  opens with the SDK's `projectConfigRoot` set to it, so its project settings,
+  hooks, `.mcp.json` and `.claude` trees come from the root the person trusts,
+  never from the worktree's branch; `CLAUDE.md` still loads from `cwd`. Seen
+  with Claude Code 2.1.336 (a hook only on the worktree's branch did not run;
+  the same hook on the root did). The SDK (0.3.321) hands it to the CLI as
+  `--project-config-root <path>`, and Claude Code refuses an option it does not
+  know (`error: unknown option '…'`, exit 1, before it runs anything: seen with
+  2.1.336), so a CLI from before the option fails the turn in a worktree rather
+  than ignoring it and loading the branch's settings; that was read from
+  2.1.336's parser, not from an older binary. The
+  adapter's own reads follow it (`claudeSettingsFolder`: `projectRoot`, else
+  `cwd`): the project's settings it reads (mode availability, model routes,
+  env overrides such as tool search, the subagent cache TTL, the auto-compact
+  window, a custom endpoint's host), the skills a `$` mention is dispatched to,
+  and a launch argument's file named relative to the project (`--settings`,
+  `--append-system-prompt-file`), so nothing of the worktree's branch is read
+  as settings. A replay sees neither from a host's instance:
+  the kit's adapter runs on `DEFAULT_CLAUDE_SETTINGS`, and its `query.open`
+  comparison (`stableClaudeQueryOptions`) leaves `projectConfigRoot` out.
 - `./client` (`src/client.ts`): what a view reads of Claude, browser-safe (no
   Node module, no SDK, nothing of `server/` or `testing`): `claudeClient`, its
   label, model families and settings form (`defineProviderClient`; t3's entry
