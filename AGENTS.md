@@ -21,8 +21,11 @@ you are changing before you start.
    harness, model or folder they did not choose. A question an agent asks
    always reaches the person.
 3. **Secrets stay out of sight.** No secret goes into a log line, a trace, an
-   IPC message, a command line or a browser bundle. No connection's
-   credential enters a sandbox.
+   IPC message, a command line or a browser bundle. No connection credential,
+   workspace model key or GitHub token enters a runner or sandbox: model, git
+   and GitHub API calls go through `apps/relay` under a session-scoped relay
+   token, enforced at runtime by `@consola/sandbox` and in CI by
+   `.github/scripts/check-sandbox-secrets.mjs`.
 4. **Boundaries are tests.** A package's `boundary.test.ts` says what it may
    import. When one fails, fix the import, not the test.
 
@@ -198,7 +201,9 @@ so don't rename it without a plan for whatever reads it:
   path, and each cloud client reads `apps/cloud-api/openapi.json`. Add a new
   pair like that to `ci-scope.mjs`.
 - The lint job also checks licences, that `@consola/harness-testing` is
-  only ever a devDependency, and where the closed-source SDKs are.
+  only ever a devDependency, where the closed-source SDKs are, and that no raw
+  model key or GitHub token can reach a runner or sandbox
+  (`.github/scripts/check-sandbox-secrets.mjs`).
 - When the API is affected, `API on Postgres` runs its HTTP suites again on
   Postgres 18, production's version (`apps/cloud-api/AGENTS.md`, "Tests").
 - `images.yml` pushes the image of every service that runs on Google Cloud
