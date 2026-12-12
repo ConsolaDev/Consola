@@ -52,7 +52,11 @@ import {
   putTeamMember,
 } from './company/adapters/http/contract.js';
 import { GATEWAY_SOCKET_CHECK_PATH } from './company/adapters/http/gatewayContract.js';
-import { RELAY_CALLS_PATH, RELAY_RESOLVE_PATH } from './company/adapters/http/relayContract.js';
+import {
+  RELAY_CALLS_PATH,
+  RELAY_RESOLVE_PATH,
+  RELAY_SESSION_RESOLVE_PATH,
+} from './company/adapters/http/relayContract.js';
 import { RUNNER_PATH_PREFIX } from './company/adapters/http/runnerContract.js';
 import { GITHUB_WEBHOOK_PATH, postGitHubWebhook } from './company/adapters/http/gitHubContract.js';
 import { createGitHubStores } from './company/adapters/persistence/gitHubStores.js';
@@ -388,6 +392,7 @@ const OPEN_ROUTES: Record<string, number> = {
   [`POST ${GATEWAY_SOCKET_CHECK_PATH}`]: 401,
   // The relay's, behind its own secret: none is configured here, so none is admitted.
   [`POST ${RELAY_RESOLVE_PATH}`]: 401,
+  [`POST ${RELAY_SESSION_RESOLVE_PATH}`]: 401,
   [`POST ${RELAY_CALLS_PATH}`]: 401,
   // The shared pool's runners', behind the pool's tokens: no runner is configured here.
   'GET /api/runner/work': 401,
@@ -469,6 +474,7 @@ describe('every route', () => {
         path !== GITHUB_WEBHOOK_PATH &&
         path !== GATEWAY_SOCKET_CHECK_PATH &&
         path !== RELAY_RESOLVE_PATH &&
+        path !== RELAY_SESSION_RESOLVE_PATH &&
         path !== RELAY_CALLS_PATH &&
         !path.startsWith(SLACK_EVENTS_PATH_PREFIX) &&
         !path.startsWith(RUNNER_PATH_PREFIX),

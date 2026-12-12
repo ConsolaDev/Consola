@@ -177,4 +177,24 @@ describe('model keys', () => {
     expect(await keys.harnessesWithKeys(W)).toEqual([]);
     expect((await store.list(W)).map((row) => row.harness)).toEqual(['claude']);
   });
+
+  it('readKeyFor tells a missing key apart from an unreadable key or missing sealer', async () => {
+    const keys = keysWith(true);
+    expect(await keys.readKeyFor(W, 'claude')).toEqual({ kind: 'not_set' });
+
+    await keys.set(dana(), 'claude', KEY);
+    expect(await keys.readKeyFor(W, 'claude')).toEqual({ kind: 'ok', key: KEY });
+    expect(await keys.readKeyFor(W, 'codex')).toEqual({ kind: 'not_set' });
+
+    const rotated = createModelKeys({
+      store,
+      sealer: createBoundSealer(Buffer.alloc(32, 9).toString('base64')),
+      clock: { nowSeconds: () => NOW },
+    });
+    expect(await rotated.readKeyFor(W, 'claude')).toEqual({ kind: 'unavailable' });
+    expect(await rotated.readKeyFor(W, 'codex')).toEqual({ kind: 'not_set' });
+
+    expect(await keysWith(false).readKeyFor(W, 'claude')).toEqual({ kind: 'unavailable' });
+    expect(await keysWith(false).readKeyFor(W, 'codex')).toEqual({ kind: 'unavailable' });
+  });
 });

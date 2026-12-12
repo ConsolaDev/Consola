@@ -1,3 +1,9 @@
+import { DEFAULT_SESSION_UPSTREAMS } from './domain/sessionProxy.js';
+import type { SessionUpstreams } from './domain/sessionProxy.js';
+
+export type { SessionUpstreams };
+export { DEFAULT_SESSION_UPSTREAMS };
+
 /**
  * The relay's configuration, from the environment. It is a pure parser: it reads no file and
  * touches nothing, and no problem it names quotes the secret.
@@ -27,6 +33,11 @@ export type RelayConfig = {
    * server. Nothing else private is ever allowed.
    */
   allowLoopback: boolean;
+  /**
+   * Pinned upstream origins for the session proxy: defaults to production Anthropic/OpenAI/GitHub
+   * origins, overridable only to clean loopback origins when `RELAY_ALLOW_LOOPBACK=true`.
+   */
+  upstreams: SessionUpstreams;
 };
 
 /** Where the API's `RELAY_INTERNAL_URL` and the tunnel expect the relay in development. */
@@ -47,8 +58,9 @@ export class ConfigError extends Error {
 /** What a header carries: printable ASCII and no space, since `Bearer <secret>` splits on one. */
 const HEADER_SAFE = /^[\x21-\x7e]+$/;
 const MIN_SECRET_LENGTH = 32;
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', '[::1]', 'localhost']);
 
-/** An http(s) origin with no path, query or hash beyond a single `/`, returned without it. */
+/** An http(s) origin with no path, query, hash or credentials beyond a single `/`, returned without it. */
 function originOf(value: string): string | null {
   let url: URL;
   try {
@@ -57,10 +69,23 @@ function originOf(value: string): string | null {
     return null;
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
-  if (url.pathname !== '/' || url.search !== '' || url.hash !== '' || url.username !== '') {
+  if (
+    url.pathname !== '/' ||
+    url.search !== '' ||
+    url.hash !== '' ||
+    url.username !== '' ||
+    url.password !== ''
+  ) {
     return null;
   }
   return url.origin;
+}
+
+/** A clean http(s) loopback origin (`127.0.0.1`, `[::1]`, or `localhost`), or null. */
+function loopbackOriginOf(value: string): string | null {
+  const origin = originOf(value);
+  if (origin === null) return null;
+  return LOOPBACK_HOSTS.has(new URL(origin).hostname) ? origin : null;
 }
 
 /** A port from its text, its default when unset, or null when it is not one. */
@@ -68,6 +93,13 @@ function portOf(text: string, fallback: number): number | null {
   const port = text === '' ? fallback : Number(text);
   return Number.isInteger(port) && port >= 0 && port <= 65_535 ? port : null;
 }
+
+const UPSTREAM_ENV = [
+  ['anthropic', 'RELAY_ANTHROPIC_URL', DEFAULT_SESSION_UPSTREAMS.anthropic],
+  ['openai', 'RELAY_OPENAI_URL', DEFAULT_SESSION_UPSTREAMS.openai],
+  ['githubGit', 'RELAY_GITHUB_GIT_URL', DEFAULT_SESSION_UPSTREAMS.githubGit],
+  ['githubApi', 'RELAY_GITHUB_API_URL', DEFAULT_SESSION_UPSTREAMS.githubApi],
+] as const;
 
 /** The configuration, or a `ConfigError` naming every problem at once. */
 export function loadConfig(env: Record<string, string | undefined>): RelayConfig {
@@ -107,6 +139,30 @@ export function loadConfig(env: Record<string, string | undefined>): RelayConfig
       'RELAY_ALLOW_LOOPBACK: must be true or false (true lets a connection out go to this machine, for development)',
     );
   }
+  const allowLoopback = loopback === 'true';
+
+  const upstreams: SessionUpstreams = { ...DEFAULT_SESSION_UPSTREAMS };
+  for (const [key, envName, fallback] of UPSTREAM_ENV) {
+    const raw = value(envName);
+    if (raw === '') {
+      upstreams[key] = fallback;
+      continue;
+    }
+    if (!allowLoopback) {
+      problems.push(
+        `${envName}: may be set only when RELAY_ALLOW_LOOPBACK=true, to a loopback origin`,
+      );
+      continue;
+    }
+    const parsed = loopbackOriginOf(raw);
+    if (parsed === null) {
+      problems.push(
+        `${envName}: must be a clean http or https loopback origin (127.0.0.1, [::1] or localhost) with no path, query, hash or credentials`,
+      );
+      continue;
+    }
+    upstreams[key] = parsed;
+  }
 
   const host = value('HOST') || DEFAULT_HOST;
   const internalHost = value('INTERNAL_HOST') || DEFAULT_HOST;
@@ -121,6 +177,7 @@ export function loadConfig(env: Record<string, string | undefined>): RelayConfig
     runPort,
     internalHost,
     internalPort,
-    allowLoopback: loopback === 'true',
+    allowLoopback,
+    upstreams,
   };
 }

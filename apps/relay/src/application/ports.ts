@@ -1,4 +1,5 @@
 import type { CallOutcome } from '../domain/calls.js';
+import type { ModelHarness } from '../domain/sessionProxy.js';
 import type { ToolDefinition } from '../domain/tools.js';
 
 /**
@@ -184,3 +185,72 @@ export type ResolvePort = {
   /** Sends the API calls the relay made. Never throws. */
   report(calls: readonly CallReport[]): Promise<ReportAnswer>;
 };
+
+/** Which upstream credential family a session proxy request asks the API to resolve. */
+export type SessionResolveTarget = 'model' | 'git';
+
+/** The API's resolved model credential for an active cloud session. */
+export type SessionModelReach = {
+  target: 'model';
+  sessionId: string;
+  workspaceId: string;
+  harness: ModelHarness;
+  apiKey: string;
+  untilMs: number;
+};
+
+/** The API's resolved Git/GitHub credential for an active cloud session. */
+export type SessionGitReach = {
+  target: 'git';
+  sessionId: string;
+  workspaceId: string;
+  repository: string;
+  token: string;
+  expiresAtMs: number;
+  untilMs: number;
+};
+
+export type SessionReach = SessionModelReach | SessionGitReach;
+
+/** The API's answer for a session proxy token resolve (`POST /api/relay/session/resolve`). */
+export type SessionResolveAnswer =
+  | { kind: 'resolved'; answer: SessionReach }
+  | { kind: 'unknown' }
+  | { kind: 'ended' }
+  | { kind: 'unavailable' };
+
+/** Resolves a cloud session's model or git credential from the API. Never throws. */
+export type SessionResolvePort = {
+  resolveSession(
+    token: string,
+    target: SessionResolveTarget,
+    signal?: AbortSignal,
+  ): Promise<SessionResolveAnswer>;
+};
+
+/** One streaming HTTP request sent through the net adapter's guarded proxy client. */
+export type ProxyStreamRequest = {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  body: ReadableStream<Uint8Array> | null;
+  maxResponseBytes: number;
+  headersTimeoutMs: number;
+  bodyTimeoutMs: number;
+  timeoutMs: number;
+  signal?: AbortSignal;
+};
+
+/**
+ * Raw upstream HTTP response returned by `ProxyStream`, without auto-decompression or redirect
+ * following so the application layer can enforce redirect policy and stream bytes untouched.
+ */
+export type ProxyStreamResponse = {
+  kind: 'response';
+  status: number;
+  headers: Array<[string, string]>;
+  body: ReadableStream<Uint8Array> | null;
+};
+
+/** Streaming guarded upstream HTTP client (`adapters/net/proxyStream.ts`). */
+export type ProxyStream = (request: ProxyStreamRequest) => Promise<ProxyStreamResponse>;

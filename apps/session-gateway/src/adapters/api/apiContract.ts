@@ -8683,6 +8683,149 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/relay/session/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A cloud session's model key or git token, for the relay
+         * @description The relay asks when a sandbox's model, git or GitHub API call misses its cache or passes `until`. Checked in order: the relay's secret before the body is read; the token is one the app made (`not_found`); its session is live (`starting` or `running`) and the token is under 12 hours old (`ended`); then the workspace's model key (`target: 'model'`) or narrowed GitHub installation token (`target: 'git'`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RelaySessionResolveRequest"];
+                };
+            };
+            responses: {
+                /** @description The session credential for the relay to inject upstream. */
+                200: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RelaySessionResolve"];
+                    };
+                };
+                /** @description A body of another shape. */
+                400: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No `Authorization: Bearer <RELAY_SECRET>`, another secret, or no relay configured. */
+                401: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "relay_refused";
+                        };
+                    };
+                };
+                /** @description A token the app did not make, no model key set for the session's harness, a session with no repository, or a repository not covered by the workspace's GitHub installations. */
+                404: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_found";
+                        };
+                    };
+                };
+                /** @description The session ended, its token is past its 12-hour cap, or its GitHub installation is no longer connected to the workspace. The relay drops what it kept for the token. */
+                410: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "ended";
+                        };
+                    };
+                };
+                /** @description A body over what the app reads. */
+                413: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "too_large";
+                        };
+                    };
+                };
+                /** @description The body is not JSON (`Content-Type: application/json`). */
+                415: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unsupported_media_type";
+                        };
+                    };
+                };
+                /** @description The key does not open, the GitHub App or sealing key is not configured, GitHub did not answer, or the database does not answer. */
+                503: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unavailable";
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/relay/calls": {
         parameters: {
             query?: never;
@@ -11142,6 +11285,51 @@ export interface components {
             token: string;
             /** @description The server's name, as the agent's file writes it and the relay's path holds it. */
             server: string;
+        };
+        /** @description A resolved session credential for the relay: either a model key or a git token. */
+        RelaySessionResolve: components["schemas"]["RelayModelResolve"] | components["schemas"]["RelayGitResolve"];
+        /** @description A cloud session's workspace model key for the relay to inject upstream. */
+        RelayModelResolve: {
+            /** @enum {string} */
+            target: "model";
+            /** @description The cloud session. */
+            sessionId: string;
+            workspaceId: string;
+            /**
+             * @description The session's agent harness.
+             * @enum {string}
+             */
+            harness: "claude" | "codex";
+            /** @description The workspace's model API key for `harness`. Never logged, and never sent to a runner or sandbox. */
+            apiKey: string;
+            /** @description How long the relay may keep this answer, at most 60 seconds from now; then it asks again. */
+            until: string;
+        };
+        /** @description A cloud session's narrowed GitHub token for the relay to inject upstream. */
+        RelayGitResolve: {
+            /** @enum {string} */
+            target: "git";
+            /** @description The cloud session. */
+            sessionId: string;
+            workspaceId: string;
+            /** @description The session's pinned GitHub repository, as `owner/name`. */
+            repository: string;
+            /** @description A GitHub installation token narrowed to `repository`. Never logged, and never sent to a runner or sandbox. */
+            token: string;
+            /** @description When the GitHub installation token itself expires, as an ISO date. */
+            expiresAt: string;
+            /** @description How long the relay may keep this answer, at most 60 seconds from now and never past a minute before `expiresAt`. */
+            until: string;
+        };
+        /** @description Which session credential a relay token reaches. */
+        RelaySessionResolveRequest: {
+            /** @description The session's relay token, as its sandbox presented it to the relay. */
+            token: string;
+            /**
+             * @description Which credential the relay is resolving for the session: `model` or `git`.
+             * @enum {string}
+             */
+            target: "model" | "git";
         };
         /** @description Calls agents made through the relay, never their arguments or results. */
         RelayCalls: {

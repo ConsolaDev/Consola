@@ -1,8 +1,10 @@
+import { HARNESSES } from '@consola/runner-protocol';
 import { createRoute, z } from '@hono/zod-openapi';
 import {
   RELAY_ANSWER_SECONDS,
   RELAY_CALL_OUTCOMES,
   RELAY_CALLS_MAX,
+  RELAY_SESSION_TARGETS,
   RELAY_TOOL_NAME_MAX,
 } from '../../domain/relay.js';
 
@@ -10,12 +12,12 @@ import {
  * The relay's routes (`apps/relay`), which `relay.ts` implements. The relay is no person: it
  * presents `RELAY_SECRET` as a bearer token, compared as SHA-256 hashes in constant time, and takes
  * no session or `x-consola-workspace`, so the routes sit beside the session gateway's, in the
- * company suite's `OPEN_ROUTES`, and both POSTs outside the origin check (`ORIGIN_EXEMPT`). Every
- * answer is `Cache-Control: no-store`: a resolve carries a connection's credential. Answers are
- * strict objects.
+ * company suite's `OPEN_ROUTES`, and all POSTs outside the origin check (`ORIGIN_EXEMPT`). Every
+ * answer is `Cache-Control: no-store`: a resolve carries a credential. Answers are strict objects.
  */
 
 export const RELAY_RESOLVE_PATH = '/api/relay/resolve';
+export const RELAY_SESSION_RESOLVE_PATH = '/api/relay/session/resolve';
 export const RELAY_CALLS_PATH = '/api/relay/calls';
 
 const failure = <const Code extends string>(code: Code) =>
@@ -107,6 +109,96 @@ export const postRelayResolve = createRoute({
     503: json(
       failure('unavailable'),
       "The connection's key does not open (sealed under a key the app no longer has, or with no `CONNECTION_SECRETS_KEY`), so the connection reads `needs_reconnect`; or the database does not answer.",
+    ),
+  },
+});
+
+export const RelaySessionResolveRequest = z
+  .strictObject({
+    token: z.string().openapi({
+      description: "The session's relay token, as its sandbox presented it to the relay.",
+    }),
+    target: z.enum(RELAY_SESSION_TARGETS).openapi({
+      description: 'Which credential the relay is resolving for the session: `model` or `git`.',
+    }),
+  })
+  .openapi('RelaySessionResolveRequest', {
+    description: 'Which session credential a relay token reaches.',
+  });
+
+export const RelayModelResolve = z
+  .strictObject({
+    target: z.literal('model'),
+    sessionId: z.string().openapi({ description: 'The cloud session.' }),
+    workspaceId: z.string(),
+    harness: z.enum(HARNESSES).openapi({ description: "The session's agent harness." }),
+    apiKey: z.string().openapi({
+      description:
+        "The workspace's model API key for `harness`. Never logged, and never sent to a runner or sandbox.",
+    }),
+    until: z.string().openapi({
+      description: `How long the relay may keep this answer, at most ${RELAY_ANSWER_SECONDS} seconds from now; then it asks again.`,
+    }),
+  })
+  .openapi('RelayModelResolve', {
+    description: "A cloud session's workspace model key for the relay to inject upstream.",
+  });
+
+export const RelayGitResolve = z
+  .strictObject({
+    target: z.literal('git'),
+    sessionId: z.string().openapi({ description: 'The cloud session.' }),
+    workspaceId: z.string(),
+    repository: z.string().openapi({
+      description: "The session's pinned GitHub repository, as `owner/name`.",
+    }),
+    token: z.string().openapi({
+      description:
+        'A GitHub installation token narrowed to `repository`. Never logged, and never sent to a runner or sandbox.',
+    }),
+    expiresAt: z.string().openapi({
+      description: 'When the GitHub installation token itself expires, as an ISO date.',
+    }),
+    until: z.string().openapi({
+      description: `How long the relay may keep this answer, at most ${RELAY_ANSWER_SECONDS} seconds from now and never past a minute before \`expiresAt\`.`,
+    }),
+  })
+  .openapi('RelayGitResolve', {
+    description: "A cloud session's narrowed GitHub token for the relay to inject upstream.",
+  });
+
+export const RelaySessionResolve = z
+  .union([RelayModelResolve, RelayGitResolve])
+  .openapi('RelaySessionResolve', {
+    description: 'A resolved session credential for the relay: either a model key or a git token.',
+  });
+
+export const postRelaySessionResolve = createRoute({
+  method: 'post',
+  path: RELAY_SESSION_RESOLVE_PATH,
+  summary: "A cloud session's model key or git token, for the relay",
+  description:
+    "The relay asks when a sandbox's model, git or GitHub API call misses its cache or passes `until`. Checked in order: the relay's secret before the body is read; the token is one the app made (`not_found`); its session is live (`starting` or `running`) and the token is under 12 hours old (`ended`); then the workspace's model key (`target: 'model'`) or narrowed GitHub installation token (`target: 'git'`).",
+  request: {
+    body: {
+      content: { 'application/json': { schema: RelaySessionResolveRequest } },
+      required: true,
+    },
+  },
+  responses: {
+    200: json(RelaySessionResolve, 'The session credential for the relay to inject upstream.'),
+    ...shapes,
+    404: json(
+      failure('not_found'),
+      "A token the app did not make, no model key set for the session's harness, a session with no repository, or a repository not covered by the workspace's GitHub installations.",
+    ),
+    410: json(
+      failure('ended'),
+      'The session ended, its token is past its 12-hour cap, or its GitHub installation is no longer connected to the workspace. The relay drops what it kept for the token.',
+    ),
+    503: json(
+      failure('unavailable'),
+      'The key does not open, the GitHub App or sealing key is not configured, GitHub did not answer, or the database does not answer.',
     ),
   },
 });

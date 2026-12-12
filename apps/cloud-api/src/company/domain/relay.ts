@@ -1,15 +1,27 @@
 import { MCP_SERVER_NAME_PATTERN } from '@consola/factory-spec';
+import type { Harness } from '@consola/runner-protocol';
 import type { AvailableConnection, ResolvedServer } from './mcpConnections.js';
+import type { GitPin } from './runnerLease.js';
+import type { Sealed } from './slack.js';
 
 /*
- * What the relay (`apps/relay`) asks the app about a run, and tells it: which server a run's token
- * reaches, with the credential to add (`RelayResolve`), and the calls agents made through it
- * (`RelayCall`). The relay is no person: it presents `RELAY_SECRET`. A run's token is kept only as
- * its hash, with the servers and tools the run was given when it started (`RelayRun`).
+ * What the relay (`apps/relay`) asks the app about a session or run, and tells it: which server a
+ * run's token reaches, with the credential to add (`RelayResolve`), which model key or narrowed
+ * GitHub token a session's token reaches (`RelaySessionResolve`), and the calls agents made
+ * through it (`RelayCall`). The relay is no person: it presents `RELAY_SECRET`. A session's token
+ * is kept only as its hash, with the servers and tools a run was given when it started (`RelayRun`)
+ * and any pinned git credential cached beside it.
  */
 
 /** How long the relay may keep a resolve's answer, in seconds: then it asks again. */
 export const RELAY_ANSWER_SECONDS = 60;
+
+/** The longest a session's relay token may resolve credentials, in seconds (12 hours). */
+export const RELAY_TOKEN_MAX_AGE_SECONDS = 12 * 60 * 60;
+
+/** The session credentials the relay may ask for (`POST /api/relay/session/resolve`). */
+export const RELAY_SESSION_TARGETS = ['model', 'git'] as const;
+export type RelaySessionTarget = (typeof RELAY_SESSION_TARGETS)[number];
 
 /** The most calls one report may hold; a relay holding more reports them in more calls. */
 export const RELAY_CALLS_MAX = 500;
@@ -25,17 +37,28 @@ export const RELAY_CALL_OUTCOMES = [
 ] as const;
 export type RelayCallOutcome = (typeof RELAY_CALL_OUTCOMES)[number];
 
+/** A session's last narrowed git token, sealed under `SESSION_SECRETS_KEY`, with when it expires (epoch seconds). */
+export type RelayGitToken = {
+  sealed: Sealed;
+  expiresAt: number;
+};
+
 /**
- * A run's relay token, as the app keeps it: never the token, only its hash's row. `servers` are
- * the servers the run's agents name, each with the connection it resolved to, the tools it may
- * call and whether the file named it bare, fixed when the run started.
+ * A session's relay token, as the app keeps it: never the token, only its hash's row. `factoryId`
+ * is null (and `servers` empty) for an interactive cloud session with no factory; for a factory
+ * run, `servers` are the servers the run's agents name, each with the connection it resolved to,
+ * the tools it may call and whether the file named it bare, fixed when the run started. `gitPin`
+ * and `gitToken` hold the session's pinned GitHub installation/repository and last sealed git
+ * token when resolved.
  */
 export type RelayRun = {
   workspaceId: string;
   sessionId: string;
-  factoryId: string;
+  factoryId: string | null;
   servers: ResolvedServer[];
   createdAt: string;
+  gitPin?: GitPin | null;
+  gitToken?: RelayGitToken | null;
 };
 
 /**
@@ -52,6 +75,30 @@ export type RelayResolve = {
   tools: string[];
   until: string;
 };
+
+/** A cloud session's workspace model key, for the relay to inject upstream. */
+export type RelayModelResolve = {
+  target: 'model';
+  sessionId: string;
+  workspaceId: string;
+  harness: Harness;
+  apiKey: string;
+  until: string;
+};
+
+/** A cloud session's narrowed GitHub token, for the relay to inject upstream. */
+export type RelayGitResolve = {
+  target: 'git';
+  sessionId: string;
+  workspaceId: string;
+  repository: string;
+  token: string;
+  expiresAt: string;
+  until: string;
+};
+
+/** What a session's relay token reaches for a model or git target. */
+export type RelaySessionResolve = RelayModelResolve | RelayGitResolve;
 
 /**
  * One call an agent made through the relay. `tool` is null when the request named none (a list);

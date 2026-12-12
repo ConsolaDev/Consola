@@ -364,3 +364,14 @@ describe('mint', () => {
     expect(logged.text()).not.toContain('ghs_session_standin');
   });
 });
+
+describe('ownsInstallation', () => {
+  it('checks whether the workspace still holds the installation, scoped to that workspace', async () => {
+    const { tokens } = setUp();
+    expect(await tokens.ownsInstallation('sprocket', 11)).toBe(true);
+    expect(await tokens.ownsInstallation('sprocket', 21)).toBe(false);
+    expect(await tokens.ownsInstallation('acme', 21)).toBe(true);
+    await stores.installations.disconnect({ workspaceId: 'sprocket', installationId: 11 });
+    expect(await tokens.ownsInstallation('sprocket', 11)).toBe(false);
+  });
+});

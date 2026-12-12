@@ -103,17 +103,32 @@ export type RelayTokens = {
   hashOf(token: string): string;
 };
 
+/** A session's pinned GitHub installation/repository and sealed installation token kept on `relay_token`. */
+export type RelayGitCredential = {
+  installationId: number;
+  repositoryId: number;
+  tokenSealed: Sealed;
+  tokenExpiresAt: number;
+};
+
 /**
- * Where a run's relay token is kept: by its hash, never the token, one per session, with the
- * servers the run was given. Every method throws when the database does not answer.
+ * Where a session's relay token is kept: by its hash, never the token, one per session, with the
+ * servers a run was given and any pinned git credential. Every method throws when the database
+ * does not answer.
  */
 export type RelayTokenStore = {
-  /** Keeps a run's token by its hash. A second token for one session throws: one per run. */
+  /** Keeps a session's token by its hash. A second token for one session throws: one per session. */
   insert(run: RelayRun, tokenHash: string): Promise<void>;
-  /** The run whose token hashes to `tokenHash`, or null: none, or a row whose servers do not parse. */
+  /** The row whose token hashes to `tokenHash`, or null: none, or a row whose servers do not parse. */
   findByHash(tokenHash: string): Promise<RelayRun | null>;
-  /** The runs of these sessions, whoever's, in no order. A row whose servers do not parse is left out. */
+  /** The rows of these sessions, whoever's, in no order. A row whose servers do not parse is left out. */
   findForSessions(sessionIds: readonly string[]): Promise<RelayRun[]>;
+  /** Keeps the session's pinned GitHub installation/repository and last sealed git token on its row. */
+  saveGitCredential(
+    workspaceId: string,
+    sessionId: string,
+    credential: RelayGitCredential,
+  ): Promise<void>;
 };
 
 /**

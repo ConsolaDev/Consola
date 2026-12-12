@@ -739,6 +739,12 @@ export type RunnerLeaseStore = {
   forgetRunners(askedBefore: number): Promise<number>;
 };
 
+/** What reading a workspace's model key for a harness came to. */
+export type ModelKeyRead =
+  | { kind: 'ok'; key: string }
+  | { kind: 'not_set' }
+  | { kind: 'unavailable' };
+
 /**
  * A workspace's model keys, one per harness (`createModelKeys` in `application/modelKeys.ts`
  * implements it). A key is a secret: never logged, answered to a person or kept in a record.
@@ -748,6 +754,14 @@ export type ModelKeyReader = {
   keyFor(workspaceId: string, harness: Harness): Promise<string | null>;
   /** The harnesses the workspace has a key for. */
   harnessesWithKeys(workspaceId: string): Promise<Harness[]>;
+};
+
+/**
+ * Opens a workspace's model key for a harness, telling a missing key apart from one that cannot
+ * be opened (`createModelKeys` implements it).
+ */
+export type RelayModelKeyReader = {
+  readKeyFor(workspaceId: string, harness: Harness): Promise<ModelKeyRead>;
 };
 
 /** What listing the repositories a workspace's GitHub installations cover came to. */
@@ -791,6 +805,14 @@ export type SessionTokenOutcome =
 export type SessionGitTokens = {
   pin(workspaceId: string, repository: Repository): Promise<GitPinAnswer>;
   mint(workspaceId: string, pin: GitPin): Promise<SessionTokenOutcome>;
+};
+
+/**
+ * A session's git token for the relay (`sessionGitTokens` implements it): adds `ownsInstallation`
+ * so a cached sealed token is refused as soon as the workspace disconnects its GitHub installation.
+ */
+export type RelayGitTokens = SessionGitTokens & {
+  ownsInstallation(workspaceId: string, installationId: number): Promise<boolean>;
 };
 
 /**

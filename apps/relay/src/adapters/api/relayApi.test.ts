@@ -184,4 +184,116 @@ describe('the API’s relay routes', () => {
     expect(fake.refusedSecrets).toBe(2);
     expect(fake.asked).toEqual([]);
   });
+
+  it('resolve session model and git credentials strictly via POST /api/relay/session/resolve', async () => {
+    const { fake, api, logged } = await setUp();
+    fake.sessions.set(TOKEN, {
+      sessionId: 'session-1',
+      workspaceId: 'workspace-sprocket',
+      ended: false,
+      model: { harness: 'claude', apiKey: 'sk-ant-sprocket-secret-key' },
+      git: { repository: 'sprocket/catalog-portal', token: 'ghs_sprocket_git_token_1234' },
+    });
+
+    const modelAnswer = await api.resolveSession(TOKEN, 'model');
+    expect(modelAnswer).toEqual({
+      kind: 'resolved',
+      answer: {
+        target: 'model',
+        sessionId: 'session-1',
+        workspaceId: 'workspace-sprocket',
+        harness: 'claude',
+        apiKey: 'sk-ant-sprocket-secret-key',
+        untilMs: expect.any(Number),
+      },
+    });
+
+    const gitAnswer = await api.resolveSession(TOKEN, 'git');
+    expect(gitAnswer).toEqual({
+      kind: 'resolved',
+      answer: {
+        target: 'git',
+        sessionId: 'session-1',
+        workspaceId: 'workspace-sprocket',
+        repository: 'sprocket/catalog-portal',
+        token: 'ghs_sprocket_git_token_1234',
+        expiresAtMs: expect.any(Number),
+        untilMs: expect.any(Number),
+      },
+    });
+    expect(fake.sessionAsked).toEqual([
+      { token: TOKEN, target: 'model' },
+      { token: TOKEN, target: 'git' },
+    ]);
+
+    // Accepts GitHub ISO timestamps without fractional seconds too.
+    const until = new Date(Date.now() + 60_000).toISOString();
+    fake.sessionResolveBody = JSON.stringify({
+      target: 'git',
+      sessionId: 'session-1',
+      workspaceId: 'workspace-sprocket',
+      repository: 'sprocket/catalog-portal',
+      token: 'ghs_sprocket_git_token_1234',
+      expiresAt: '2027-01-01T00:00:00Z',
+      until,
+    });
+    expect((await api.resolveSession(TOKEN, 'git')).kind).toBe('resolved');
+
+    // Rejects malformed / wrong-target payloads strictly.
+    for (const badBody of [
+      'not json',
+      JSON.stringify({
+        target: 'git',
+        sessionId: 'session-1',
+        workspaceId: 'workspace-sprocket',
+        repository: 'sprocket/catalog-portal',
+        token: 'ghs_x',
+        expiresAt: until,
+        until,
+      }),
+      JSON.stringify({
+        target: 'model',
+        sessionId: 'session-1',
+        workspaceId: 'workspace-sprocket',
+        harness: 'other',
+        apiKey: 'sk-1',
+        until,
+      }),
+      JSON.stringify({
+        target: 'model',
+        sessionId: 'session-1',
+        workspaceId: 'workspace-sprocket',
+        harness: 'claude',
+        apiKey: 'bad key with spaces',
+        until,
+      }),
+      JSON.stringify({
+        target: 'model',
+        sessionId: 'session-1',
+        workspaceId: 'workspace-sprocket',
+        harness: 'claude',
+        apiKey: 'sk-1',
+        until,
+        extra: true,
+      }),
+    ]) {
+      fake.sessionResolveBody = badBody;
+      expect(await api.resolveSession(TOKEN, 'model')).toEqual({ kind: 'unavailable' });
+    }
+    fake.sessionResolveBody = undefined;
+
+    // 404 -> unknown, 410 -> ended, 503 -> unavailable
+    expect(await api.resolveSession('unknown-token', 'model')).toEqual({ kind: 'unknown' });
+    fake.sessions.set(TOKEN, {
+      sessionId: 'session-1',
+      workspaceId: 'workspace-sprocket',
+      ended: true,
+    });
+    expect(await api.resolveSession(TOKEN, 'model')).toEqual({ kind: 'ended' });
+    fake.failWith = 503;
+    expect(await api.resolveSession(TOKEN, 'model')).toEqual({ kind: 'unavailable' });
+    expect(logged.text()).not.toContain('sk-ant-sprocket-secret-key');
+    expect(logged.text()).not.toContain('ghs_sprocket_git_token_1234');
+    expect(logged.text()).not.toContain(TOKEN);
+  });
 });

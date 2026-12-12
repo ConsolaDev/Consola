@@ -21,7 +21,7 @@ import type {
   CoveredRepositories,
   GitPinAnswer,
   Log,
-  SessionGitTokens,
+  RelayGitTokens,
   SessionRepositories,
   SessionTokenOutcome,
 } from './ports.js';
@@ -159,12 +159,24 @@ export async function mintSessionToken(
   }
 }
 
+/** Whether `workspaceId` still holds GitHub installation `installationId`. */
+export async function ownsInstallation(
+  ports: Pick<SessionGitPorts, 'installations'>,
+  workspaceId: string,
+  installationId: number,
+): Promise<boolean> {
+  const held = await ports.installations.ofWorkspace(workspaceId);
+  return held.some((installation) => installation.id === installationId);
+}
+
 /** The use cases above, bound to the ports. */
-export function sessionGitTokens(ports: SessionGitPorts): SessionRepositories & SessionGitTokens {
+export function sessionGitTokens(ports: SessionGitPorts): SessionRepositories & RelayGitTokens {
   return {
     covered: (workspaceId: string) => coveredRepositories(ports, workspaceId),
     pin: (workspaceId: string, repository: Repository) =>
       pinRepository(ports, workspaceId, repository),
     mint: (workspaceId: string, pin: GitPin) => mintSessionToken(ports, workspaceId, pin),
+    ownsInstallation: (workspaceId: string, installationId: number) =>
+      ownsInstallation(ports, workspaceId, installationId),
   };
 }

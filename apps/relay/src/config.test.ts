@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { relaySecrets } from './compose.js';
-import { ConfigError, loadConfig } from './config.js';
+import { ConfigError, DEFAULT_SESSION_UPSTREAMS, loadConfig } from './config.js';
 
 const SECRET = 'sprocket-relay-secret-0123456789abcdef';
 
@@ -29,6 +29,7 @@ describe('loadConfig', () => {
       internalHost: '127.0.0.1',
       internalPort: 3301,
       allowLoopback: false,
+      upstreams: DEFAULT_SESSION_UPSTREAMS,
     });
     expect(
       loadConfig({ ...valid, HOST: '0.0.0.0', RUN_PORT: '4300', INTERNAL_PORT: '4301' }),
@@ -113,6 +114,76 @@ describe('loadConfig', () => {
       'RELAY_ALLOW_LOOPBACK',
     ]);
     expect(problems.join('\n')).not.toContain('short secret');
+  });
+
+  it('accepts loopback upstream overrides only when RELAY_ALLOW_LOOPBACK=true', () => {
+    const overrides = {
+      RELAY_ANTHROPIC_URL: 'http://127.0.0.1:4101/',
+      RELAY_OPENAI_URL: 'http://[::1]:4102',
+      RELAY_GITHUB_GIT_URL: 'https://localhost:4103',
+      RELAY_GITHUB_API_URL: 'http://localhost:4104/',
+    };
+    expect(loadConfig({ ...valid, RELAY_ALLOW_LOOPBACK: 'true', ...overrides }).upstreams).toEqual({
+      anthropic: 'http://127.0.0.1:4101',
+      openai: 'http://[::1]:4102',
+      githubGit: 'https://localhost:4103',
+      githubApi: 'http://localhost:4104',
+    });
+
+    // Any override is refused when RELAY_ALLOW_LOOPBACK is false or unset.
+    for (const flag of [undefined, '', 'false']) {
+      for (const [name, value] of Object.entries(overrides)) {
+        const problems = problemsOf({ ...valid, RELAY_ALLOW_LOOPBACK: flag, [name]: value });
+        expect(problems).toEqual([
+          expect.stringMatching(
+            new RegExp(`^${name}: may be set only when RELAY_ALLOW_LOOPBACK=true`),
+          ),
+        ]);
+      }
+    }
+  });
+
+  it('refuses non-loopback or dirty upstream override URLs and never quotes credentials', () => {
+    const badUrls = [
+      'https://api.anthropic.com',
+      'https://evil.example',
+      'http://127.0.0.2:8080',
+      'http://0.0.0.0:8080',
+      'http://10.0.0.5:8080',
+      'http://169.254.169.254',
+      'ftp://127.0.0.1:8080',
+      'http://127.0.0.1:8080/v1',
+      'http://127.0.0.1:8080?token=secret-value',
+      'http://127.0.0.1:8080#frag',
+      'http://user:super-secret@127.0.0.1:8080',
+      'http://:super-secret@127.0.0.1:8080',
+      'not-a-url',
+    ];
+    for (const envName of [
+      'RELAY_ANTHROPIC_URL',
+      'RELAY_OPENAI_URL',
+      'RELAY_GITHUB_GIT_URL',
+      'RELAY_GITHUB_API_URL',
+    ] as const) {
+      for (const bad of badUrls) {
+        const problems = problemsOf({
+          ...valid,
+          RELAY_ALLOW_LOOPBACK: 'true',
+          [envName]: bad,
+        });
+        expect([envName, bad, problems]).toEqual([
+          envName,
+          bad,
+          [
+            expect.stringMatching(
+              new RegExp(`^${envName}: must be a clean http or https loopback origin`),
+            ),
+          ],
+        ]);
+        expect(problems.join('\n')).not.toContain('super-secret');
+        expect(problems.join('\n')).not.toContain('secret-value');
+      }
+    }
   });
 });
 

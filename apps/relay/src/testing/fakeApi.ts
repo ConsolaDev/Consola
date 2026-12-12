@@ -26,6 +26,15 @@ export type FakeReach = {
 /** A run, as the API holds its token: its servers, and whether it ended. */
 export type FakeRun = { servers: Map<string, FakeReach>; ended: boolean };
 
+/** A cloud session's model/git credentials, as the API resolves them for the session proxy. */
+export type FakeSession = {
+  sessionId: string;
+  workspaceId: string;
+  ended: boolean;
+  model?: { harness: 'claude' | 'codex'; apiKey: string };
+  git?: { repository: string; token: string; expiresInMs?: number };
+};
+
 /** A call as the API's reader takes it. */
 export type FakeCall = {
   workspaceId: string;
@@ -45,8 +54,11 @@ export type FakeApi = {
   readonly apiUrl: string;
   /** Each run, by its token. */
   readonly runs: Map<string, FakeRun>;
+  /** Each cloud session for `/api/relay/session/resolve`, by its token. */
+  readonly sessions: Map<string, FakeSession>;
   /** The resolves asked, and the calls recorded, in order. */
   readonly asked: Array<{ token: string; server: string }>;
+  readonly sessionAsked: Array<{ token: string; target: 'model' | 'git' }>;
   readonly calls: FakeCall[];
   /** How many requests came without the secret. */
   refusedSecrets: number;
@@ -54,6 +66,8 @@ export type FakeApi = {
   failWith: number | undefined;
   /** Answers resolves with this body as it is, when set. */
   resolveBody: string | undefined;
+  /** Answers session resolves with this body as it is, when set. */
+  sessionResolveBody: string | undefined;
   /** Answers each resolve this many milliseconds late, when set: an API under load. */
   resolveDelayMs: number | undefined;
   close(): Promise<void>;
@@ -149,14 +163,18 @@ const json = (response: ServerResponse, status: number, value: unknown): void =>
 export async function startFakeApi(options: { now?: () => number } = {}): Promise<FakeApi> {
   const now = options.now ?? (() => Date.now());
   const runs = new Map<string, FakeRun>();
+  const sessions = new Map<string, FakeSession>();
   const api: FakeApi = {
     apiUrl: '',
     runs,
+    sessions,
     asked: [],
+    sessionAsked: [],
     calls: [],
     refusedSecrets: 0,
     failWith: undefined,
     resolveBody: undefined,
+    sessionResolveBody: undefined,
     resolveDelayMs: undefined,
     close: async () => undefined,
   };
@@ -214,6 +232,66 @@ export async function startFakeApi(options: { now?: () => number } = {}): Promis
         return;
       }
       json(response, 200, { ...reach, until: new Date(now() + 60_000).toISOString() });
+      return;
+    }
+    if (request.method === 'POST' && request.url === '/api/relay/session/resolve') {
+      if (
+        !isRecord(body) ||
+        Object.keys(body).length !== 2 ||
+        !('token' in body && 'target' in body) ||
+        typeof body.token !== 'string' ||
+        (body.target !== 'model' && body.target !== 'git')
+      ) {
+        json(response, 400, { error: 'invalid_request' });
+        return;
+      }
+      api.sessionAsked.push({ token: body.token, target: body.target });
+      if (api.resolveDelayMs !== undefined) {
+        await new Promise((later) => setTimeout(later, api.resolveDelayMs));
+      }
+      if (api.sessionResolveBody !== undefined) {
+        response.writeHead(200, { 'content-type': 'application/json' }).end(api.sessionResolveBody);
+        return;
+      }
+      const session = sessions.get(body.token);
+      if (session === undefined) {
+        json(response, 404, { error: 'not_found' });
+        return;
+      }
+      if (session.ended) {
+        json(response, 410, { error: 'ended' });
+        return;
+      }
+      if (body.target === 'model') {
+        if (session.model === undefined) {
+          json(response, 404, { error: 'not_found' });
+          return;
+        }
+        json(response, 200, {
+          target: 'model',
+          sessionId: session.sessionId,
+          workspaceId: session.workspaceId,
+          harness: session.model.harness,
+          apiKey: session.model.apiKey,
+          until: new Date(now() + 60_000).toISOString(),
+        });
+        return;
+      }
+      if (session.git === undefined) {
+        json(response, 404, { error: 'not_found' });
+        return;
+      }
+      const expiresAtMs = now() + (session.git.expiresInMs ?? 60 * 60 * 1000);
+      const untilMs = Math.min(now() + 60_000, expiresAtMs - 60_000);
+      json(response, 200, {
+        target: 'git',
+        sessionId: session.sessionId,
+        workspaceId: session.workspaceId,
+        repository: session.git.repository,
+        token: session.git.token,
+        expiresAt: new Date(expiresAtMs).toISOString(),
+        until: new Date(Math.max(now(), untilMs)).toISOString(),
+      });
       return;
     }
     if (request.method === 'POST' && request.url === '/api/relay/calls') {

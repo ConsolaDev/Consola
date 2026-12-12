@@ -3038,6 +3038,7 @@ describe('routes', () => {
       'GET /api/gateway/sessions/:sessionId/links/:port',
       'POST /api/gateway/sockets/check',
       'POST /api/relay/resolve',
+      'POST /api/relay/session/resolve',
       'POST /api/relay/calls',
       'GET /api/runner/work',
       'POST /api/runner/sessions/:sessionId/claim',

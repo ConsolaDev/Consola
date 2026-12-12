@@ -63,7 +63,10 @@ const claimColumns = {
   gitTokenNumber: runnerLeases.gitTokenNumber,
 };
 
-type Row = Omit<typeof runnerLeases.$inferSelect, 'agentRun' | 'gitTokenSealed' | 'gitTokenNumber'>;
+type Row = Omit<
+  typeof runnerLeases.$inferSelect,
+  'agentRun' | 'gitTokenSealed' | 'gitTokenNumber' | 'relayTokenSealed'
+>;
 
 /** The git token a claimed lease keeps, sealed: both columns or neither (`runner_lease_git_token_check`). */
 const keptTokenOf = (

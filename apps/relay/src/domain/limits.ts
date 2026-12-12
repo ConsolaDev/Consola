@@ -79,4 +79,22 @@ export const LIMITS = {
   refusedReportsPerRun: 20,
   /** How long an agent's MCP session may sit with no request before the relay ends it. */
   idleSessionMs: 600_000,
+  /** The most the run door reads of a model or GitHub API proxy request body (32 MiB). */
+  sessionProxyBodyBytes: 32 * 1024 * 1024,
+  /** The most the run door reads of a Git Smart HTTP request body (100 MiB). */
+  gitBodyBytes: 100 * 1024 * 1024,
+  /** The most a model or GitHub API upstream response may stream (64 MiB). */
+  sessionProxyResponseBytes: 64 * 1024 * 1024,
+  /** The most a Git Smart HTTP upstream response may stream (2 GiB). */
+  gitResponseBytes: 2 * 1024 * 1024 * 1024,
+  /** The most connections the streaming proxy pool holds open to one pinned upstream origin. */
+  proxyConnectionsPerOrigin: 256,
+  /** How long the session proxy waits for upstream response headers (5 min). */
+  sessionProxyHeadersTimeoutMs: 5 * 60 * 1000,
+  /** How long the session proxy allows between upstream response body chunks (5 min). */
+  sessionProxyBodyTimeoutMs: 5 * 60 * 1000,
+  /** How long a single session proxy request may run end-to-end (15 min). */
+  sessionProxyTimeoutMs: 15 * 60 * 1000,
+  /** Maximum upstream error body size buffered for secret redaction (256 KiB). */
+  errorRedactBytes: 256 * 1024,
 } as const;

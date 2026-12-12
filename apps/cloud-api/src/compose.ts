@@ -39,7 +39,11 @@ import {
 } from './company/adapters/http/mcpConnections.js';
 import { MODEL_KEY_ROUTES, registerModelKeyRoutes } from './company/adapters/http/modelKeys.js';
 import { RELAY_ROUTES, registerRelayRoutes } from './company/adapters/http/relay.js';
-import { RELAY_CALLS_PATH, RELAY_RESOLVE_PATH } from './company/adapters/http/relayContract.js';
+import {
+  RELAY_CALLS_PATH,
+  RELAY_RESOLVE_PATH,
+  RELAY_SESSION_RESOLVE_PATH,
+} from './company/adapters/http/relayContract.js';
 import {
   createPollWaits,
   RUNNER_PATH_PREFIX,
@@ -71,7 +75,7 @@ import { createPassSigner } from './company/adapters/token/passSigner.js';
 import { createMcpConnections } from './company/application/mcpConnections.js';
 import { createModelKeys } from './company/application/modelKeys.js';
 import type { ClaimPorts } from './company/application/runnerClaims.js';
-import { createPoolSweeper } from './company/application/runnerPool.js';
+import { createPoolSweeper, endFailed } from './company/application/runnerPool.js';
 import { sessionGitTokens } from './company/application/sessionGitTokens.js';
 import { createRelayRuns } from './company/application/relayRuns.js';
 import { keepingRunsInStep } from './company/application/agentRuns.js';
@@ -80,6 +84,7 @@ import { checkHealth as checkCompanyHealth } from './company/application/health.
 import { answeringInSlack } from './company/application/slackAnswers.js';
 import { slackStatusMemory } from './company/application/slackStatus.js';
 import { handleSlackEvent } from './company/application/slackRequests.js';
+import { CELL_FAILURE_CODES } from './company/domain/cloudSession.js';
 import { SLACK_EVENTS_PATH_PREFIX } from './company/domain/slack.js';
 import type { CloudSessionPorts, PoolPorts, SessionPool } from './company/application/ports.js';
 import { secretsOf } from './config.js';
@@ -126,6 +131,7 @@ export const ORIGIN_EXEMPT = [
   SLACK_EVENTS_PATH_PREFIX,
   GATEWAY_SOCKET_CHECK_PATH,
   RELAY_RESOLVE_PATH,
+  RELAY_SESSION_RESOLVE_PATH,
   RELAY_CALLS_PATH,
   RUNNER_PATH_PREFIX,
 ] as const;
@@ -666,6 +672,23 @@ export async function composeApi(
       tokenMaker: relayTokens,
       sessions,
       sealer: boundSealer,
+      modelKeys,
+      gitTokens: github ? sessionTokens : null,
+      sessionSealer: sessionSecrets,
+      failSessionRepository: async (workspaceId, sessionId) => {
+        const current = await sessions.find(sessionId);
+        if (current === null || current.workspaceId !== workspaceId) return;
+        await endFailed(
+          { sessions },
+          sessionId,
+          CELL_FAILURE_CODES.repositoryNotOffered,
+          systemClock.nowSeconds(),
+        );
+        if (sharedPool) {
+          await sharedPool.leases.askStop(sessionId);
+          sharedPool.wake();
+        }
+      },
       clock: systemClock,
       ids: randomIds,
       log,
