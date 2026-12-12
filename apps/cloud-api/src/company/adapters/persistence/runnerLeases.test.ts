@@ -211,6 +211,7 @@ describe("a claim's compare-and-set", () => {
       copy: EMPTY_RECORD_COPY_POINT,
       agentRun: null,
       gitToken: null,
+      relayTokenSealed: null,
     });
     expect(await leaseOf('session-1')).toEqual(first.kind === 'claimed' ? first.lease : null);
   });
@@ -690,6 +691,7 @@ describe("a workspace's cap", () => {
       copy: EMPTY_RECORD_COPY_POINT,
       agentRun: null,
       gitToken: null,
+      relayTokenSealed: null,
     });
     await db
       .update(runnerLeases)
@@ -904,6 +906,40 @@ describe('the lease changes a holder and the sweep make', () => {
       .from(runnerLeases)
       .where(eq(runnerLeases.sessionId, 'session-1'));
     expect(row).toEqual({ sealed: null, number: null });
+  });
+
+  it('keeps the sealed relay token on the lease across retries and takeovers, readable on claim alone', async () => {
+    const sealed = 'sealed:relay-token-0123456789' as Sealed;
+    const pin = { installationId: 41, repositoryId: 9001 };
+    await held('session-1');
+    await queued('session-2');
+    // Refuses wrong number or unheld lease.
+    expect(await leases.keepRelayToken('session-1', 0, sealed, pin)).toBe(false);
+    expect(await leases.keepRelayToken('session-2', 0, sealed, pin)).toBe(false);
+    expect(await leases.keepRelayToken('session-1', 1, sealed, pin)).toBe(true);
+
+    // Retried claim reads it; non-claim reads never expose it.
+    expect(await leases.claim('session-1', 'runner-a', 0, T + 5, SETTINGS)).toEqual(
+      expect.objectContaining({ kind: 'claimed', relayTokenSealed: sealed }),
+    );
+    for (const read of [
+      await leaseOf('session-1'),
+      await leases.heldBy('session-1', 'runner-a', 1),
+      await leases.renew('session-1', 'runner-a', 1, T + 10, 90),
+    ]) {
+      expect(read).toEqual(expect.objectContaining({ sessionId: 'session-1', gitPin: pin }));
+      expect(JSON.stringify(read)).not.toContain(sealed);
+    }
+
+    // Preserved across takeover offer and takeover claim.
+    expect(await leases.offerTakeover('session-1', 1, T + 100)).toBe(true);
+    expect(await leases.claim('session-1', 'runner-b', 2, T + 110, SETTINGS)).toEqual(
+      expect.objectContaining({
+        kind: 'claimed',
+        lease: expect.objectContaining({ number: 3, runnerId: 'runner-b', takeover: true }),
+        relayTokenSealed: sealed,
+      }),
+    );
   });
 });
 

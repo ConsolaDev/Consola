@@ -21,10 +21,10 @@ import { makeSessionSecrets } from '../core/sessionSecrets.ts';
 import { CellUnreachable } from './cellApi.ts';
 import type { CellApi } from './cellApi.ts';
 import { makeRecordCopier } from './recordCopies.ts';
-import { madeUpGitToken } from '../testing/gitTokens.ts';
+import { madeUpRelayToken } from '../testing/relayTokens.ts';
 
 const RUNNER_SECRET = 'runner-secret-sprocket-0123456789';
-const GIT_TOKEN = madeUpGitToken('record');
+const RELAY_TOKEN = madeUpRelayToken('record');
 const SESSION = 'session-sprocket-1';
 const OTHER = 'session-sprocket-2';
 const RUNNER = 'runner-sprocket-1';
@@ -357,14 +357,14 @@ describe('makeRecordCopier', () => {
         const h = yield* harness();
         yield* h.copier.take(SESSION, headLine());
         yield* until(() => h.calls.length === 1, 'the first batch');
-        h.secrets.add(SESSION, [GIT_TOKEN]);
-        yield* h.copier.take(SESSION, eventLine(1, `pushed with ${GIT_TOKEN}`));
+        h.secrets.add(SESSION, [RELAY_TOKEN]);
+        yield* h.copier.take(SESSION, eventLine(1, `pushed with ${RELAY_TOKEN}`));
         yield* h.copier.end(SESSION);
         yield* until(() => h.copier.done(SESSION) === 'sealed', 'the seal');
         const wire = h.calls.map((call) => call.text).join('\n');
-        expect(wire).not.toContain(GIT_TOKEN);
+        expect(wire).not.toContain(RELAY_TOKEN);
         expect(wire).toContain('pushed with [redacted]');
-        expect(h.log.text()).not.toContain(GIT_TOKEN);
+        expect(h.log.text()).not.toContain(RELAY_TOKEN);
       }),
     ));
 

@@ -1,34 +1,42 @@
 import { createHash } from 'node:crypto';
-import { readRenewal, readSessionClaim } from '@consola/runner-protocol';
+import { isRelayToken, readRenewal, readSessionClaim } from '@consola/runner-protocol';
 import type { AgentRun, Harness, Repository, WorkQuery } from '@consola/runner-protocol';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { memoryLog } from '@consola/logging/testing';
 import type { MemoryLog } from '@consola/logging/testing';
 import { createCloudSessionStore } from '../adapters/persistence/cloudSessions.js';
+import { createConnectionStore } from '../adapters/persistence/connections.js';
+import { relayTokens as relayTokensTable } from '../adapters/persistence/connectionTables.js';
 import { createConversationRecordStore } from '../adapters/persistence/conversationRecords.js';
 import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
+import { createRelayTokenStore } from '../adapters/persistence/relayTokenStore.js';
 import { createRunnerLeaseStore } from '../adapters/persistence/runnerLeases.js';
-import { runnerLeases } from '../adapters/persistence/tables.js';
-import { createSecretSealer } from '../adapters/sealing/secretSealer.js';
 import { createSandboxLinkStore } from '../adapters/persistence/sandboxLinks.js';
+import { runnerLeases } from '../adapters/persistence/tables.js';
+import { createRelayTokens } from '../adapters/relay/relayTokens.js';
+import { createSecretSealer } from '../adapters/sealing/secretSealer.js';
 import type { CloudSession } from '../domain/cloudSession.js';
 import { GIT_TOKEN_REFRESH_SECONDS, SHARED_POOL } from '../domain/runnerLease.js';
 import type { GitPin, PoolSettings } from '../domain/runnerLease.js';
 import type {
   CloudSessionStore,
   GitPinAnswer,
+  RelayGitTokens,
   RunnerLeaseStore,
-  SessionGitTokens,
   SessionTokenOutcome,
 } from './ports.js';
+import { createRelayRuns } from './relayRuns.js';
+import type { RelayRuns } from './relayRuns.js';
 import { claimSession, renewSession } from './runnerClaims.js';
 import type { ClaimPorts } from './runnerClaims.js';
 import { lookForWork, queueStart } from './runnerPool.js';
 
-// A runner's claim of a session's start and its renewals, on the real stores, with the workspace's
-// model key and GitHub stood in for: the credentials a claim hands out, and how a start whose
-// credentials are missing, refused or out of reach ends, or waits.
+// A runner's claim of a session's start and its renewals, on the real stores (`runner_lease`,
+// `relay_token`), with the workspace's model key and GitHub stood in for: claims hand out relay
+// coordinates (`relay: { url, token }`) with ZERO raw model keys or git tokens, warm the git
+// credential cache on `relay_token`, reuse the exact same relay token on retries and takeovers,
+// and renewals carry `{ leaseExpiresAt, stop }` alone.
 
 let close: () => Promise<void>;
 let db: Awaited<ReturnType<typeof openTestDatabase>>['db'];
@@ -37,6 +45,8 @@ let leases: RunnerLeaseStore;
 let lines: MemoryLog;
 let now: number;
 let ports: ClaimPorts;
+let relayRuns: RelayRuns;
+let relayTokenHashOf: (token: string) => string;
 /** The workspace's model keys, by harness: Claude's, unless a test takes it away. */
 let keys: Map<Harness, string>;
 let tokens: FakeTokens;
@@ -54,6 +64,8 @@ const SETTINGS: PoolSettings = {
 
 // Stand-ins, never real credentials.
 const MODEL_KEY = 'sprocket-model-key-0123456789';
+const RELAY_SECRET = 'sprocket-relay-claims-secret-0123456789abcdef';
+const RELAY_URL = 'https://relay.sprocket.test';
 const PASS_PUBLIC_KEY_PEM =
   '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAc3Byb2NrZXQtcGFzcy1rZXktc3RhbmQtaW4=\n-----END PUBLIC KEY-----\n';
 const PIN: GitPin = { installationId: 11, repositoryId: 101 };
@@ -67,7 +79,7 @@ const AGENT_RUN: AgentRun = {
   files: [{ path: 'factory.yml', content: 'repos:\n  - sprocket/catalog-portal\n' }],
 };
 
-type FakeTokens = SessionGitTokens & {
+type FakeTokens = RelayGitTokens & {
   pins: Array<[string, Repository]>;
   mints: Array<[string, GitPin]>;
   pinAnswer: GitPinAnswer;
@@ -84,6 +96,9 @@ function fakeTokens(): FakeTokens {
     async pin(workspaceId, repository) {
       fake.pins.push([workspaceId, repository]);
       return fake.pinAnswer;
+    },
+    async ownsInstallation() {
+      return true;
     },
     async mint(workspaceId, pin) {
       fake.mints.push([workspaceId, pin]);
@@ -107,6 +122,28 @@ beforeEach(async () => {
   now = NOW;
   keys = new Map([['claude', MODEL_KEY]]);
   tokens = fakeTokens();
+  const sessionSecrets = createSecretSealer(SESSION_SECRETS_KEY, 'SESSION_SECRETS_KEY');
+  const relayTokenMaker = createRelayTokens(RELAY_SECRET);
+  relayTokenHashOf = relayTokenMaker.hashOf;
+  let callIds = 0;
+  relayRuns = createRelayRuns({
+    store: createConnectionStore(db),
+    tokens: createRelayTokenStore(db),
+    tokenMaker: relayTokenMaker,
+    sessions,
+    sealer: null,
+    modelKeys: {
+      readKeyFor: async (_workspaceId, harness) => {
+        const key = keys.get(harness);
+        return key === undefined ? { kind: 'not_set' } : { kind: 'ok', key };
+      },
+    },
+    gitTokens: tokens,
+    sessionSealer: sessionSecrets,
+    clock: { nowSeconds: () => now },
+    ids: { newId: () => `call-${++callIds}` },
+    log: lines.log,
+  });
   ports = {
     leases,
     sessions,
@@ -115,7 +152,7 @@ beforeEach(async () => {
     clock: { nowSeconds: () => now },
     settings: SETTINGS,
     // A pool always has one: `RUNNER_SECRET` comes with `SESSION_SECRETS_KEY`.
-    sessionSecrets: createSecretSealer(SESSION_SECRETS_KEY, 'SESSION_SECRETS_KEY'),
+    sessionSecrets,
     log: lines.log,
     sha256: (bytes) => createHash('sha256').update(bytes).digest('hex'),
     wake: () => {},
@@ -124,6 +161,12 @@ beforeEach(async () => {
       harnessesWithKeys: async () => [...keys.keys()],
     },
     gitTokens: tokens,
+    relay: {
+      url: RELAY_URL,
+      mintSession: relayRuns.mintSession,
+      findSession: relayRuns.findSession,
+      saveGitCredential: relayRuns.saveGitCredential,
+    },
     passPublicKeyPem: PASS_PUBLIC_KEY_PEM,
   };
 });
@@ -182,9 +225,10 @@ function asTheRunnerReads(answer: Awaited<ReturnType<typeof claimSession>>, sess
 }
 
 describe('claimSession', () => {
-  it('hands the runner the lease, the start, the model key and a token for the repository', async () => {
+  it('hands the runner the lease, start and relay coordinates — never modelKey or gitToken — and warms git cache on relay_token', async () => {
     await offered();
     const claim = asTheRunnerReads(await claimSession(ports, 's-1', CALL));
+    expect(isRelayToken(claim.relay.token)).toBe(true);
     expect(claim).toEqual({
       lease: 1,
       leaseExpiresAt: NOW + LEASE_SECONDS,
@@ -196,77 +240,85 @@ describe('claimSession', () => {
         harness: 'claude',
         passPublicKeyPem: PASS_PUBLIC_KEY_PEM,
       },
-      modelKey: MODEL_KEY,
-      gitToken: { token: 'ghs_sprocket1', expiresAt: NOW + 3600 },
+      relay: { url: RELAY_URL, token: claim.relay.token },
       takeover: null,
     });
-    // Pinned for the workspace from the app's own record, and kept on the lease with the expiry.
+    expect(JSON.stringify(claim)).not.toContain(MODEL_KEY);
+    expect(JSON.stringify(claim)).not.toContain('ghs_');
+    expect('modelKey' in claim).toBe(false);
+    expect('gitToken' in claim).toBe(false);
+
+    // Pinned and warmed once at claim.
     expect(tokens.pins).toEqual([['acme', 'sprocket/catalog-portal']]);
     expect(tokens.mints).toEqual([['acme', PIN]]);
-    expect(await leases.heldBy('s-1', 'runner-a', 1)).toMatchObject({
-      gitPin: PIN,
-      gitTokenExpiresAt: NOW + 3600,
+    expect(await leases.heldBy('s-1', 'runner-a', 1)).toMatchObject({ gitPin: PIN });
+
+    // Resolving git through the relay hits the warmed sealed cache with ZERO extra GitHub mints.
+    const resolvedGit = await relayRuns.resolveSession(relayTokenHashOf(claim.relay.token), 'git');
+    expect(resolvedGit).toMatchObject({
+      kind: 'resolved',
+      answer: { target: 'git', token: 'ghs_sprocket1', repository: 'sprocket/catalog-portal' },
+    });
+    expect(tokens.mints).toHaveLength(1);
+
+    // Resolving model through the relay returns the workspace's model key.
+    const resolvedModel = await relayRuns.resolveSession(
+      relayTokenHashOf(claim.relay.token),
+      'model',
+    );
+    expect(resolvedModel).toMatchObject({
+      kind: 'resolved',
+      answer: { target: 'model', apiKey: MODEL_KEY, harness: 'claude' },
     });
     expect(lines.messages()).toEqual([]);
   });
 
-  it('answers a claim made again the same lease and the same token, minted once', async () => {
+  it('answers a claim made again the exact same lease and relay token, with zero extra mints', async () => {
     await offered();
     const first = asTheRunnerReads(await claimSession(ports, 's-1', CALL));
-    // The runner claims again for a lease term while its answers are lost: never a mint each time,
-    // which left every token before live for its hour with nobody holding it.
     for (let attempt = 0; attempt < 5; attempt += 1) {
       now += 5;
       const again = asTheRunnerReads(await claimSession(ports, 's-1', CALL));
       expect(again).toEqual(first);
     }
-    expect(first.gitToken).toEqual({ token: 'ghs_sprocket1', expiresAt: NOW + 3600 });
     expect(tokens.pins).toHaveLength(1);
     expect(tokens.mints).toEqual([['acme', PIN]]);
-    // Kept sealed on the lease, at the number it was handed out at, never as it is.
-    const [row] = await db
-      .select({ sealed: runnerLeases.gitTokenSealed, number: runnerLeases.gitTokenNumber })
+
+    // Sealed on `runner_lease` and hashed on `relay_token`; plaintext token never stored.
+    const [leaseRow] = await db
+      .select({ sealed: runnerLeases.relayTokenSealed })
       .from(runnerLeases)
       .where(eq(runnerLeases.sessionId, 's-1'));
-    expect(row?.number).toBe(1);
-    expect(row?.sealed).not.toContain('ghs_sprocket1');
-    expect(ports.sessionSecrets?.open(row?.sealed ?? ('' as never))).toBe('ghs_sprocket1');
+    expect(leaseRow?.sealed).not.toBeNull();
+    expect(leaseRow?.sealed).not.toContain(first.relay.token);
+    expect(ports.sessionSecrets?.open(leaseRow?.sealed ?? ('' as never))).toBe(first.relay.token);
+
+    const relayRows = await db.select().from(relayTokensTable);
+    expect(JSON.stringify(relayRows)).not.toContain(first.relay.token);
+    expect(JSON.stringify(relayRows)).not.toContain('ghs_sprocket1');
   });
 
-  it('mints again for a claim made again once the kept token has less than a quarter of an hour left', async () => {
+  it('re-mints via upsert on retry when SESSION_SECRETS_KEY rotated so the sealed relay token no longer opens', async () => {
     await offered();
-    asTheRunnerReads(await claimSession(ports, 's-1', CALL));
-    now = NOW + 3600 - GIT_TOKEN_REFRESH_SECONDS + 1;
+    const first = asTheRunnerReads(await claimSession(ports, 's-1', CALL));
+    const rotatedSealer = createSecretSealer(Buffer.alloc(32, 9).toString('base64'));
+    ports = { ...ports, sessionSecrets: rotatedSealer };
+    now += 5;
     const again = asTheRunnerReads(await claimSession(ports, 's-1', CALL));
-    expect(again.gitToken).toEqual({ token: 'ghs_sprocket2', expiresAt: now + 3600 });
+    expect(isRelayToken(again.relay.token)).toBe(true);
+    expect(again.relay.token).not.toBe(first.relay.token);
+    // Warmed under the new key too.
     expect(tokens.mints).toHaveLength(2);
-    // The new one is the one kept now.
+    // Subsequent retry reuses the newly sealed token.
     now += 5;
-    expect(asTheRunnerReads(await claimSession(ports, 's-1', CALL)).gitToken?.token).toBe(
-      'ghs_sprocket2',
-    );
+    expect(asTheRunnerReads(await claimSession(ports, 's-1', CALL))).toEqual(again);
     expect(tokens.mints).toHaveLength(2);
   });
 
-  it('mints again for a claim made again when nothing can open the kept token', async () => {
-    await offered();
-    asTheRunnerReads(await claimSession(ports, 's-1', CALL));
-    // The key was rotated: what it sealed opens to nothing.
-    ports = {
-      ...ports,
-      sessionSecrets: createSecretSealer(Buffer.alloc(32, 9).toString('base64')),
-    };
-    now += 5;
-    expect(asTheRunnerReads(await claimSession(ports, 's-1', CALL)).gitToken?.token).toBe(
-      'ghs_sprocket2',
-    );
-    // With no sealer, nothing is kept, and each claim mints.
+  it('answers unavailable when sessionSecrets is missing', async () => {
     ports = { ...ports, sessionSecrets: null };
-    now += 5;
-    expect(asTheRunnerReads(await claimSession(ports, 's-1', CALL)).gitToken?.token).toBe(
-      'ghs_sprocket3',
-    );
-    expect(tokens.mints).toHaveLength(3);
+    await offered();
+    expect(await claimSession(ports, 's-1', CALL)).toEqual({ kind: 'unavailable' });
   });
 
   it("starts an agent run with the agent run its start was queued with, never the session's", async () => {
@@ -275,10 +327,11 @@ describe('claimSession', () => {
     expect(claim.start.agentRun).toEqual(AGENT_RUN);
   });
 
-  it('hands a session with no repository no token, and asks GitHub nothing', async () => {
+  it('hands a session with no repository a relay token, and asks GitHub nothing', async () => {
     await offered('s-1', { repository: null, personId: null }, AGENT_RUN);
     const claim = asTheRunnerReads(await claimSession(ports, 's-1', CALL));
-    expect(claim.gitToken).toBeNull();
+    expect(isRelayToken(claim.relay.token)).toBe(true);
+    expect(claim.relay.url).toBe(RELAY_URL);
     expect('repository' in claim.start).toBe(false);
     expect(tokens.pins).toEqual([]);
     expect(tokens.mints).toEqual([]);
@@ -305,6 +358,7 @@ describe('claimSession', () => {
     });
     expect(await leases.ofPool(SHARED_POOL)).toEqual([]);
     expect(tokens.mints).toEqual([]);
+    expect(await db.select().from(relayTokensTable)).toEqual([]);
   });
 
   it('ends the session repository_not_offered when no installation of the workspace covers its repository', async () => {
@@ -316,6 +370,7 @@ describe('claimSession', () => {
       errorCode: 'repository_not_offered',
     });
     expect(await leases.ofPool(SHARED_POOL)).toEqual([]);
+    expect(await db.select().from(relayTokensTable)).toEqual([]);
   });
 
   it('ends the session repository_not_offered when GitHub refuses its token', async () => {
@@ -327,6 +382,7 @@ describe('claimSession', () => {
       errorCode: 'repository_not_offered',
     });
     expect(await leases.ofPool(SHARED_POOL)).toEqual([]);
+    expect(await db.select().from(relayTokensTable)).toEqual([]);
   });
 
   for (const down of ['pin', 'mint'] as const) {
@@ -354,9 +410,9 @@ describe('claimSession', () => {
     });
   }
 
-  it("keeps answering a takeover's claim unavailable while GitHub does not answer: its lease runs out instead", async () => {
+  it('hands a takeover the exact same relay token, reusing fresh git cache and refreshing stale cache without minting a second relay token', async () => {
     await offered();
-    asTheRunnerReads(await claimSession(ports, 's-1', CALL));
+    const first = asTheRunnerReads(await claimSession(ports, 's-1', CALL));
     expect(await leases.setSandbox('s-1', 1, 'sbx-sprocket-1')).toBe(true);
     expect(await sessions.update('s-1', 'starting', { status: 'running' })).toBe(true);
     expect(await leases.offerTakeover('s-1', 1, NOW + LEASE_SECONDS)).toBe(true);
@@ -366,46 +422,71 @@ describe('claimSession', () => {
       lease: 2,
       takeover: true,
     });
-    tokens.mintAnswer = { kind: 'unavailable' };
 
+    // Cached git token is still fresh: takeover needs zero extra GitHub calls and returns the exact
+    // same relay token.
     const takeoverCall = { runnerId: 'runner-b', lease: 2 };
-    expect(await claimSession(ports, 's-1', takeoverCall)).toEqual({ kind: 'unavailable' });
-    now += LEASE_SECONDS;
-    expect(await claimSession(ports, 's-1', takeoverCall)).toEqual({ kind: 'unavailable' });
-    expect(await sessions.find('s-1')).toMatchObject({ status: 'running', errorCode: null });
-
-    // Once GitHub answers, the takeover is handed over, with the sandbox and the pin it kept, and
-    // a token of its own: the one kept for the runner before was handed out at another number.
-    tokens.mintAnswer = 'minted';
-    const claim = asTheRunnerReads(await claimSession(ports, 's-1', takeoverCall));
-    expect(claim).toMatchObject({
+    const takeover = asTheRunnerReads(await claimSession(ports, 's-1', takeoverCall));
+    expect(takeover).toMatchObject({
       lease: 3,
+      relay: first.relay,
       takeover: { sandboxId: 'sbx-sprocket-1', startedAt: NOW - 60 },
     });
-    expect(claim.gitToken?.token).not.toBe('ghs_sprocket1');
     expect(tokens.pins).toHaveLength(1);
-    // Its claim made again is answered that same token.
-    const mints = tokens.mints.length;
-    expect(asTheRunnerReads(await claimSession(ports, 's-1', takeoverCall))).toEqual(claim);
-    expect(tokens.mints).toHaveLength(mints);
+    expect(tokens.mints).toHaveLength(1);
+
+    // Advance past GIT_TOKEN_REFRESH_SECONDS and trigger a second takeover while GitHub is down:
+    // takeover keeps answering unavailable (never ends github_unavailable), and once GitHub recovers
+    // refreshes the cached git token while STILL keeping the exact same relay token.
+    expect(await leases.offerTakeover('s-1', 3, NOW + LEASE_SECONDS)).toBe(true);
+    expect(await lookForWork(ports, { ...QUERY, runnerId: 'runner-c' })).toEqual({
+      kind: 'start',
+      sessionId: 's-1',
+      lease: 4,
+      takeover: true,
+    });
+    now = NOW + 3600 - GIT_TOKEN_REFRESH_SECONDS + 1;
+    tokens.mintAnswer = { kind: 'unavailable' };
+    const secondTakeoverCall = { runnerId: 'runner-c', lease: 4 };
+    expect(await claimSession(ports, 's-1', secondTakeoverCall)).toEqual({ kind: 'unavailable' });
+    now += LEASE_SECONDS;
+    expect(await claimSession(ports, 's-1', secondTakeoverCall)).toEqual({ kind: 'unavailable' });
+    expect(await sessions.find('s-1')).toMatchObject({ status: 'running', errorCode: null });
+
+    tokens.mintAnswer = 'minted';
+    const recovered = asTheRunnerReads(await claimSession(ports, 's-1', secondTakeoverCall));
+    expect(recovered).toMatchObject({
+      lease: 5,
+      relay: first.relay,
+      takeover: { sandboxId: 'sbx-sprocket-1', startedAt: NOW - 60 },
+    });
+    expect(tokens.pins).toHaveLength(1);
+    // 1 initial claim + 2 unavailable attempts + 1 recovered mint = 4 total calls.
+    expect(tokens.mints).toHaveLength(4);
+    // Retrying the takeover returns the exact same claim with zero extra mints.
+    expect(asTheRunnerReads(await claimSession(ports, 's-1', secondTakeoverCall))).toEqual(
+      recovered,
+    );
+    expect(tokens.mints).toHaveLength(4);
   });
 
-  it('holds the model key and tokens to the claim: nothing it logs names them', async () => {
+  it('never logs the model key, git tokens, or relay tokens', async () => {
     keys.clear();
     await offered('s-1');
     await claimSession(ports, 's-1', CALL);
     keys.set('claude', MODEL_KEY);
     await offered('s-2');
-    await claimSession(ports, 's-2', CALL);
+    const claimed = asTheRunnerReads(await claimSession(ports, 's-2', CALL), 's-2');
     for (const line of lines.messages()) {
       expect(line).not.toContain(MODEL_KEY);
       expect(line).not.toContain('ghs_');
+      expect(line).not.toContain(claimed.relay.token);
     }
   });
 });
 
 describe('renewSession', () => {
-  /** s-1 claimed by runner-a at 1, with a token that runs out an hour after the claim. */
+  /** s-1 claimed by runner-a at 1. */
   async function claimed(): Promise<void> {
     await offered();
     asTheRunnerReads(await claimSession(ports, 's-1', CALL));
@@ -421,93 +502,26 @@ describe('renewSession', () => {
     return read.value;
   }
 
-  it('brings no token while the last has more than a quarter of an hour left', async () => {
+  it('renews the lease and never mints or returns git tokens, even past token expiry', async () => {
     await claimed();
-    now = NOW + 3600 - 20 * 60;
-    expect(renewal(await renewSession(ports, 's-1', RENEW))).toEqual({
+    now = NOW + 3600 + 60;
+    const answer = renewal(await renewSession(ports, 's-1', RENEW));
+    expect(answer).toEqual({
       leaseExpiresAt: now + LEASE_SECONDS,
       stop: false,
     });
+    expect('gitToken' in answer).toBe(false);
+    // Only the initial warm mint at claim happened; renewal never calls GitHub.
     expect(tokens.mints).toHaveLength(1);
   });
 
-  it('brings a fresh token, kept on the lease, once the last has less than a quarter of an hour left', async () => {
-    expect(GIT_TOKEN_REFRESH_SECONDS).toBe(15 * 60);
-    await claimed();
-    now = NOW + 3600 - 10 * 60;
-    expect(renewal(await renewSession(ports, 's-1', RENEW))).toEqual({
-      leaseExpiresAt: now + LEASE_SECONDS,
-      stop: false,
-      gitToken: { token: 'ghs_sprocket2', expiresAt: now + 3600 },
-    });
-    expect(tokens.mints).toEqual([
-      ['acme', PIN],
-      ['acme', PIN],
-    ]);
-    expect(await leases.heldBy('s-1', 'runner-a', 1)).toMatchObject({
-      gitTokenExpiresAt: now + 3600,
-    });
-  });
-
-  it('goes on without a token when GitHub does not answer, and says so by ids', async () => {
-    await claimed();
-    tokens.mintAnswer = { kind: 'unavailable' };
-    now = NOW + 3600 - 10 * 60;
-    expect(renewal(await renewSession(ports, 's-1', RENEW))).toEqual({
-      leaseExpiresAt: now + LEASE_SECONDS,
-      stop: false,
-    });
-    expect(lines.messages()).toHaveLength(1);
-    expect(lines.messages()[0]).toContain('s-1');
-    expect(await sessions.find('s-1')).toMatchObject({ status: 'starting' });
-  });
-
-  for (const why of [
-    'installation-gone',
-    'installation-not-found',
-    'not-covered',
-    'refused',
-  ] as const) {
-    it(`ends the session repository_not_offered when the mint is refused ${why}, and answers stop`, async () => {
-      await claimed();
-      tokens.mintAnswer = { kind: 'refused', why };
-      now = NOW + 3600 - 10 * 60;
-      expect(renewal(await renewSession(ports, 's-1', RENEW))).toEqual({
-        leaseExpiresAt: now + LEASE_SECONDS,
-        stop: true,
-      });
-      expect(await sessions.find('s-1')).toMatchObject({
-        status: 'failed',
-        errorCode: 'repository_not_offered',
-      });
-      // The lease is renewed, and asked to stop: its next renewal says stop too.
-      expect(await leases.heldBy('s-1', 'runner-a', 1)).toMatchObject({
-        expiresAt: now + LEASE_SECONDS,
-        stopAsked: true,
-      });
-    });
-  }
-
-  for (const why of ['not-as-asked', 'not-configured'] as const) {
-    it(`goes on without a token when the mint is refused ${why}`, async () => {
-      await claimed();
-      tokens.mintAnswer = { kind: 'refused', why };
-      now = NOW + 3600 - 10 * 60;
-      expect(renewal(await renewSession(ports, 's-1', RENEW))).toEqual({
-        leaseExpiresAt: now + LEASE_SECONDS,
-        stop: false,
-      });
-      expect(await sessions.find('s-1')).toMatchObject({ status: 'starting' });
-    });
-  }
-
-  it('answers stop, with no token, once a person stopped the session', async () => {
+  it('answers stop once a person stopped the session', async () => {
     await claimed();
     expect(await sessions.update('s-1', 'starting', { status: 'stopped', endedAt: NOW })).toBe(
       true,
     );
     await leases.askStop('s-1');
-    now = NOW + 3600 - 10 * 60;
+    now = NOW + 30;
     expect(renewal(await renewSession(ports, 's-1', RENEW))).toEqual({
       leaseExpiresAt: now + LEASE_SECONDS,
       stop: true,

@@ -148,4 +148,31 @@ describe('the relay token store', () => {
     const rows = await db.select().from(relayTokens);
     expect(JSON.stringify(rows)).not.toContain(rawGitToken);
   });
+
+  it('upserts a session token and finds it by workspace and session', async () => {
+    expect(await store.findForSession(W, 's1')).toBeNull();
+    const first: RelayRun = {
+      workspaceId: W,
+      sessionId: 's1',
+      factoryId: null,
+      servers: [],
+      createdAt: '2026-11-29T10:00:00.000Z',
+      gitPin: { installationId: 11, repositoryId: 101 },
+    };
+    await store.upsert(first, HASH);
+    expect(await store.findForSession(W, 's1')).toEqual(first);
+    expect(await store.findForSession('other-workspace', 's1')).toBeNull();
+
+    const sealer = createSecretSealer(Buffer.alloc(32, 6).toString('base64'));
+    const sealed = sealer.seal('ghs_sprocket_upserted');
+    const updated: RelayRun = {
+      ...first,
+      createdAt: '2026-11-29T10:05:00.000Z',
+      gitToken: { sealed, expiresAt: 1_795_003_600 },
+    };
+    await store.upsert(updated, OTHER_HASH);
+    expect(await store.findByHash(HASH)).toBeNull();
+    expect(await store.findByHash(OTHER_HASH)).toEqual(updated);
+    expect(await store.findForSession(W, 's1')).toEqual(updated);
+  });
 });

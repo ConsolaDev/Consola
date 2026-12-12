@@ -41,9 +41,8 @@ import { secretAdmission } from './secretAdmission.js';
  * https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38): a runner's
  * long poll for work, and its calls about a session while it holds the session's lease. Each is
  * behind the pool's tokens, checked by the route's own middleware before anything else is read,
- * then held to a body limit, then read with the protocol's reader. Nothing here logs a token, a
- * body, a model key or a git token: a line says the route and the ids, and a reader's reason on
- * one line, cut.
+ * then held to a body limit, then read with the protocol's reader. Nothing here logs a token or a
+ * body: a line says the route and the ids, and a reader's reason on one line, cut.
  */
 
 export { RUNNER_PATH_PREFIX };

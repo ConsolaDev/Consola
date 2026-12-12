@@ -380,7 +380,7 @@ export async function composeApi(
   });
 
   // A session's repository and its git token, on Consola's GitHub App: what the shared pool checks
-  // a start against and hands a runner with its claim.
+  // a start against and what the relay resolves on demand.
   const sessionTokens = sessionGitTokens({
     installations: gitHubStores.installations,
     mints: gitHubStores.mints,
@@ -388,14 +388,50 @@ export async function composeApi(
     clock: systemClock,
     log,
   });
-  // The shared pool, with a runner configured: its leases, this copy's held polls, which every
-  // change this copy makes wakes, and what a claim hands a runner (the workspace's model key, a
-  // session's git token, the pass key's public half). Nothing is taken over or ended before the
-  // runners had a lease term to renew after this start (`sweepFrom`).
+
+  // Connections and the relay: built before the shared pool so claims mint session relay tokens
+  // through the same `relayRuns` instance the relay's routes resolve against.
+  const connectionStore = createConnectionStore(db.company);
+  const { relay } = config;
+  const relayTokens = createRelayTokens(relay?.secret ?? null);
+  const poolWaits = config.runner && passKey && relay ? createPollWaits() : null;
+  const relayRuns = createRelayRuns({
+    store: connectionStore,
+    tokens: createRelayTokenStore(db.company),
+    tokenMaker: relayTokens,
+    sessions,
+    sealer: boundSealer,
+    modelKeys,
+    gitTokens: github ? sessionTokens : null,
+    sessionSealer: sessionSecrets,
+    failSessionRepository: async (workspaceId, sessionId) => {
+      const current = await sessions.find(sessionId);
+      if (current === null || current.workspaceId !== workspaceId) return;
+      await endFailed(
+        { sessions },
+        sessionId,
+        CELL_FAILURE_CODES.repositoryNotOffered,
+        systemClock.nowSeconds(),
+      );
+      if (poolWaits) {
+        await company.runnerLeases.askStop(sessionId);
+        poolWaits.wake();
+      }
+    },
+    clock: systemClock,
+    ids: randomIds,
+    log,
+  });
+
+  // The shared pool, with a runner and relay configured: its leases, this copy's held polls, which
+  // every change this copy makes wakes, and what a claim hands a runner (the session start, its
+  // relay coordinates and the pass key's public half — never raw model keys or git tokens).
+  // Nothing is taken over or ended before the runners had a lease term to renew after this start
+  // (`sweepFrom`).
   const sharedPool = ((): (ClaimPorts & { waits: PollWaits }) | null => {
-    if (!config.runner || !passKey) return null;
+    if (!config.runner || !passKey || !relay || !poolWaits) return null;
     const settings = config.runner.pool;
-    const waits = createPollWaits();
+    const waits = poolWaits;
     const poolPorts: PoolPorts = {
       leases: company.runnerLeases,
       sessions,
@@ -412,6 +448,12 @@ export async function composeApi(
       ...poolPorts,
       modelKeys,
       gitTokens: sessionTokens,
+      relay: {
+        url: relay.url,
+        mintSession: relayRuns.mintSession,
+        findSession: relayRuns.findSession,
+        saveGitCredential: relayRuns.saveGitCredential,
+      },
       passPublicKeyPem: passKey.publicKeyPem,
       waits,
     };
@@ -451,8 +493,6 @@ export async function composeApi(
   // MCP connections: the routes manage them, and the runs of agent teams read what resolves. A
   // server's tools are read by the relay's internal door, the app's one call out for MCP, and
   // only with a relay configured; with none, a connection is saved `unchecked`.
-  const connectionStore = createConnectionStore(db.company);
-  const { relay } = config;
   // On Cloud Run, the internal door admits only the API's service account: each call carries its
   // Google ID token, kept a while, so the logger scrubs it while it is held.
   const relayIdTokens =
@@ -660,39 +700,11 @@ export async function composeApi(
     },
   });
 
-  // The relay, which is no person and presents its secret: what a run's token reaches on a server,
-  // with its credential, and the calls agents made through it. Step 7 mints each run's token,
-  // tagged under the relay's secret so the relay refuses a made-up one by itself.
-  const relayTokens = createRelayTokens(relay?.secret ?? null);
+  // The relay, which is no person and presents its secret: what a session's token reaches on a
+  // server, model provider, or git/GitHub upstream, and the calls agents made through it.
   registerRelayRoutes(app, {
     secret: relay?.secret ?? null,
-    runs: createRelayRuns({
-      store: connectionStore,
-      tokens: createRelayTokenStore(db.company),
-      tokenMaker: relayTokens,
-      sessions,
-      sealer: boundSealer,
-      modelKeys,
-      gitTokens: github ? sessionTokens : null,
-      sessionSealer: sessionSecrets,
-      failSessionRepository: async (workspaceId, sessionId) => {
-        const current = await sessions.find(sessionId);
-        if (current === null || current.workspaceId !== workspaceId) return;
-        await endFailed(
-          { sessions },
-          sessionId,
-          CELL_FAILURE_CODES.repositoryNotOffered,
-          systemClock.nowSeconds(),
-        );
-        if (sharedPool) {
-          await sharedPool.leases.askStop(sessionId);
-          sharedPool.wake();
-        }
-      },
-      clock: systemClock,
-      ids: randomIds,
-      log,
-    }),
+    runs: relayRuns,
     hashOf: relayTokens.hashOf,
     log,
   });

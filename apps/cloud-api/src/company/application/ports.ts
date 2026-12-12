@@ -626,8 +626,9 @@ export type GitTokenToKeep = { expiresAt: number; sealed: Sealed | null };
 
 /**
  * What a runner's claim of a lease it was offered comes to. A claim is the one read of the agent
- * run the start was queued with (`agentRun`, null for a person's session) and of the git token the
- * lease keeps (`gitToken`): no other read of a lease reads either.
+ * run the start was queued with (`agentRun`, null for a person's session), of the git token the
+ * lease keeps (`gitToken`), and of the session's sealed relay token (`relayTokenSealed`): no other
+ * read of a lease reads any of them.
  */
 export type ClaimResult =
   | {
@@ -636,6 +637,7 @@ export type ClaimResult =
       copy: RecordCopyPoint | null; // null: the record is sealed already
       agentRun: AgentRun | null;
       gitToken: KeptGitToken | null;
+      relayTokenSealed: Sealed | null;
     }
   | { kind: 'taken' } // another runner was first, the number moved, or its workspace has no free slot
   | { kind: 'gone' }; // no lease: the session ended and was released, or was never queued
@@ -708,6 +710,17 @@ export type RunnerLeaseStore = {
    * first.
    */
   pinGit(sessionId: string, number: number, pin: GitPin, token: GitTokenToKeep): Promise<boolean>;
+  /**
+   * Keeps the session's sealed relay token (and optional git pin) on its lease if held at
+   * `number`, so a retried claim at the same number or a takeover hands out the exact same relay
+   * token without minting a second one. Like `setSandbox`, it checks the number alone.
+   */
+  keepRelayToken(
+    sessionId: string,
+    number: number,
+    sealed: Sealed,
+    gitPin?: GitPin | null,
+  ): Promise<boolean>;
   /** `asked` for a held or offered-for-takeover lease; an unheld start's lease is removed (`removed`); `none` when there is none. */
   askStop(sessionId: string): Promise<'asked' | 'removed' | 'none'>;
   release(sessionId: string, runnerId: string, number: number): Promise<boolean>;

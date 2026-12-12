@@ -7,7 +7,7 @@
  *
  * against a cell on loopback (`bin.test.ts`'s is `standInCell.ts`), with `CONSOLA_RUNNER_SECRET`
  * alone of the runner's variables (no `E2B_API_KEY`: its sandboxes are local) over the test
- * machine's environment; a session's model key and git token come with its claim. Its sandboxes
+ * machine's environment; a session's relay address and token come with its claim. Its sandboxes
  * are folders in the temporary folder (`TMPDIR`), or, with `CONSOLA_TEST_SANDBOX_ROOT`, under that
  * folder, each `<root>/<id>/` with its record, so another runner process on the same root takes a
  * sandbox over (`LocalProviderOptions.root`). A sandbox's start script runs the stand-in host
@@ -20,8 +20,8 @@
  * `CONSOLA_TEST_SANDBOX_STOP=hangs`, no sandbox's stop ever returns, as a provider that hangs; with
  * `CONSOLA_TEST_SANDBOX_STOP=kills`, a sandbox's stop ends what it runs at once (SIGKILL), as E2B's
  * destroys a sandbox; with `CONSOLA_TEST_SANDBOX_CREATE=hangs`, no sandbox's create returns; with
- * `CONSOLA_TEST_RECORD_SANDBOX_ENV=1`, and only then, each sandbox's variables, its model key among
- * them, are written to its folder (`LOCAL_SANDBOX_ENV_FILE`), for a test to read.
+ * `CONSOLA_TEST_RECORD_SANDBOX_ENV=1`, and only then, each sandbox's variables, its relay token
+ * among them, are written to its folder (`LOCAL_SANDBOX_ENV_FILE`), for a test to read.
  */
 import { main } from '../bin.ts';
 import { LocalProvider } from './localProvider.ts';

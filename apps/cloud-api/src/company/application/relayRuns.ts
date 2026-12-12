@@ -10,6 +10,7 @@ import {
 import type {
   McpCallRecord,
   RelayCall,
+  RelayGitToken,
   RelayResolve,
   RelayRun,
   RelaySessionResolve,
@@ -20,6 +21,7 @@ import type { GitPin } from '../domain/runnerLease.js';
 import type {
   BoundSealer,
   ConnectionStore,
+  RelayGitCredential,
   RelayTokens,
   RelayTokenStore,
 } from './connectionPorts.js';
@@ -95,6 +97,7 @@ export type RelaySessionStart = {
   factoryId?: string | null;
   servers?: readonly ResolvedServer[];
   gitPin?: GitPin | null;
+  gitToken?: RelayGitToken | null;
 };
 
 /**
@@ -138,8 +141,7 @@ export function createRelayRuns(ports: RelayRunPorts) {
   /** Coalesces concurrent `target: 'git'` resolves for one session into a single GitHub mint. */
   const inFlightGit = new Map<string, Promise<RelaySessionResolving>>();
 
-  async function mintSession(input: RelaySessionStart): Promise<{ token: string }> {
-    const { token, hash } = ports.tokenMaker.mint();
+  function buildRun(input: RelaySessionStart): RelayRun {
     const run: RelayRun = {
       workspaceId: input.workspaceId,
       sessionId: input.sessionId,
@@ -148,7 +150,13 @@ export function createRelayRuns(ports: RelayRunPorts) {
       createdAt: at(ports.clock.nowSeconds()),
     };
     if (input.gitPin != null) run.gitPin = { ...input.gitPin };
-    await tokens.insert(run, hash);
+    if (input.gitToken != null) run.gitToken = { ...input.gitToken };
+    return run;
+  }
+
+  async function mintSession(input: RelaySessionStart): Promise<{ token: string }> {
+    const { token, hash } = ports.tokenMaker.mint();
+    await tokens.upsert(buildRun(input), hash);
     return { token };
   }
 
@@ -280,15 +288,32 @@ export function createRelayRuns(ports: RelayRunPorts) {
      * throws.
      */
     async mint(input: RelayRunStart): Promise<{ token: string }> {
-      return mintSession(input);
+      const { token, hash } = ports.tokenMaker.mint();
+      await tokens.insert(buildRun(input), hash);
+      return { token };
     },
 
     /**
      * Gives any cloud session (interactive or factory run) its relay token, keeping only its
-     * SHA-256 hash on `relay_token` with optional factory/servers and initial git pin. A second
-     * token for one session throws.
+     * SHA-256 hash on `relay_token` with optional factory/servers, git pin and warmed sealed git
+     * token. Upserts `(workspaceId, sessionId)` so a claim retry or re-mint after key rotation
+     * lands safely.
      */
     mintSession,
+
+    /** The session's `relay_token` row, or null when none exists yet. */
+    findSession(workspaceId: string, sessionId: string): Promise<RelayRun | null> {
+      return tokens.findForSession(workspaceId, sessionId);
+    },
+
+    /** Saves a warmed/refreshed sealed git credential onto the session's `relay_token` row. */
+    saveGitCredential(
+      workspaceId: string,
+      sessionId: string,
+      credential: RelayGitCredential,
+    ): Promise<void> {
+      return tokens.saveGitCredential(workspaceId, sessionId, credential);
+    },
 
     /**
      * Resolves a live cloud session's model key (`target: 'model'`) or narrowed GitHub token

@@ -119,8 +119,16 @@ export type RelayGitCredential = {
 export type RelayTokenStore = {
   /** Keeps a session's token by its hash. A second token for one session throws: one per session. */
   insert(run: RelayRun, tokenHash: string): Promise<void>;
+  /**
+   * Keeps a session's token by its hash, replacing any existing row for `(workspaceId, sessionId)`:
+   * used when a session claim mints or re-mints its relay token (for example after rotating
+   * `SESSION_SECRETS_KEY`).
+   */
+  upsert(run: RelayRun, tokenHash: string): Promise<void>;
   /** The row whose token hashes to `tokenHash`, or null: none, or a row whose servers do not parse. */
   findByHash(tokenHash: string): Promise<RelayRun | null>;
+  /** The row for one session in its workspace, or null when none exists or its servers do not parse. */
+  findForSession(workspaceId: string, sessionId: string): Promise<RelayRun | null>;
   /** The rows of these sessions, whoever's, in no order. A row whose servers do not parse is left out. */
   findForSessions(sessionIds: readonly string[]): Promise<RelayRun[]>;
   /** Keeps the session's pinned GitHub installation/repository and last sealed git token on its row. */

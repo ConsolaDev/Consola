@@ -543,12 +543,17 @@ const JWK = { kty: 'OKP', crv: 'Ed25519', x: 'x-of-the-key', d: 'd-of-the-key' }
 const SESSION_KEY = 'c3Byb2NrZXQtc2Vzc2lvbi1zZWNyZXRzLWtleS0wMTI=';
 const CONNECTION_KEY = 'c3Byb2NrZXQtY29ubmVjdGlvbi1zZWNyZXRzLWtleSE=';
 const PREVIOUS = 'sprocket-runner-previous-0123456789abcdef';
-// The runner's three settings, and the key that opens each claim's sealed model key.
+const POOL_RELAY_SECRET = 'sprocket-pool-relay-secret-0123456789abcdef';
+// The runner's three settings, the key that opens each claim's sealed model key, and the relay's
+// three settings (every claim mints a session relay token).
 const runner = {
   RUNNER_SECRET: SECRET,
   PASS_PRIVATE_KEY: JSON.stringify(JWK),
   SESSION_SECRETS_KEY: SESSION_KEY,
   CONNECTION_SECRETS_KEY: CONNECTION_KEY,
+  RELAY_SECRET: POOL_RELAY_SECRET,
+  RELAY_URL: 'https://relay.sprocket.test',
+  RELAY_INTERNAL_URL: 'https://relay.internal.sprocket.test',
 };
 
 describe('loadConfig, the runner and its passes', () => {
@@ -607,6 +612,38 @@ describe('loadConfig, the runner and its passes', () => {
   it('refuses the runner without CONNECTION_SECRETS_KEY, naming it', () => {
     const failure = failureOf({ ...valid, ...runner, CONNECTION_SECRETS_KEY: undefined });
     expect(failure.problems).toEqual([expect.stringMatching(/^CONNECTION_SECRETS_KEY: /)]);
+  });
+
+  it('refuses the runner without RELAY_SETTINGS, naming all three and never quoting secrets', () => {
+    const failure = failureOf({
+      ...valid,
+      ...runner,
+      RELAY_SECRET: undefined,
+      RELAY_URL: undefined,
+      RELAY_INTERNAL_URL: undefined,
+    });
+    expect(failure.problems).toEqual([
+      expect.stringMatching(/^RELAY_SECRET: is required beside the runner's settings/),
+      expect.stringMatching(/^RELAY_URL: is required beside the runner's settings/),
+      expect.stringMatching(/^RELAY_INTERNAL_URL: is required beside the runner's settings/),
+    ]);
+    expect(failure.message).not.toContain(SECRET);
+    expect(failure.message).not.toContain(SESSION_KEY);
+    expect(failure.message).not.toContain(CONNECTION_KEY);
+  });
+
+  it('refuses the runner with partial RELAY_SETTINGS, naming only the missing ones once', () => {
+    const failure = failureOf({
+      ...valid,
+      ...runner,
+      RELAY_URL: undefined,
+      RELAY_INTERNAL_URL: undefined,
+    });
+    expect(failure.problems).toEqual([
+      expect.stringMatching(/^RELAY_URL: is required when RELAY_SECRET is set/),
+      expect.stringMatching(/^RELAY_INTERNAL_URL: is required when RELAY_SECRET is set/),
+    ]);
+    expect(failure.message).not.toContain(POOL_RELAY_SECRET);
   });
 
   it.each([
@@ -1002,7 +1039,7 @@ describe('loadConfig, the relay', () => {
     expect(gateway.problems).toEqual([
       expect.stringMatching(/^RELAY_SECRET: must not be the same value as GATEWAY_SECRET/),
     ]);
-    const shared = failureOf({ ...valid, ...relay, ...runner, RUNNER_SECRET: RELAY_SECRET });
+    const shared = failureOf({ ...valid, ...runner, ...relay, RUNNER_SECRET: RELAY_SECRET });
     expect(shared.problems).toEqual([
       expect.stringMatching(/^RELAY_SECRET: must not be the same value as RUNNER_SECRET/),
     ]);

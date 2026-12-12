@@ -51,7 +51,7 @@ export type Held = {
   lease: number;
   /** When it runs out, in whole seconds since the epoch, as its claim or last renewal said. */
   leaseExpiresAt: number;
-  /** Whether its session names a repository (and so holds a git token). */
+  /** Whether its session names a repository. */
   repository: boolean;
 };
 

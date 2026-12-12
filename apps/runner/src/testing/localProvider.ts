@@ -16,8 +16,7 @@
  * host SIGTERM, as the template's does, and answers 1 when no host runs; its follow script
  * (`consola-session-follow`, `SESSION_FOLLOW_ARGV`) runs the follow host a test names
  * (`followHost`) as `follow --socket <that path>`, and is not on the template (exit 127) when none
- * is named, as on a template made before it; `mv -f FROM TO` moves a file within the sandbox, as
- * its shell does (the runner puts a session's git token in place so, `GIT_TOKEN_MOVE_ARGV`).
+ * is named, as on a template made before it.
  *
  * Every command is a process group of its own (`detached`), which outlives the process that
  * started it, as a sandbox's commands outlive a runner that dies. A released command
@@ -39,15 +38,7 @@
  */
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { SandboxError } from '@consola/sandbox';
@@ -80,9 +71,10 @@ export type { LocalSandboxRecord } from './localSandboxRecord.ts';
 /**
  * Where, in a local sandbox's folder, the variables it was made with are written, as a JSON object
  * of names and values, when a test asks for it (`recordEnvForTests`): for
- * `@consola/cloud-session-e2e`, which reads that a session's sandbox got the workspace's model key
- * and no token. Never by default: they hold the model key, and `scripts/agent-run-smoke.ts` can run
- * `localRunner.ts` with a real one. A provider's sandbox writes no such file.
+ * `@consola/cloud-session-e2e`, which reads that a session's sandbox got its relay token and no
+ * upstream credential. Never by default: they hold the session's relay token, and
+ * `scripts/agent-run-smoke.ts` can run `localRunner.ts` with a real one. A provider's sandbox
+ * writes no such file.
  */
 export const LOCAL_SANDBOX_ENV_FILE = 'local-sandbox-env.json';
 
@@ -197,7 +189,7 @@ export type LocalProviderOptions = {
    */
   readonly stopKillsForTests?: boolean;
   /**
-   * Writes the variables each sandbox is made with (its model key among them) to
+   * Writes the variables each sandbox is made with (its session relay token among them) to
    * `LOCAL_SANDBOX_ENV_FILE` in its folder, for a test to read. Off unless a test asks.
    */
   readonly recordEnvForTests?: boolean;
@@ -420,23 +412,6 @@ class LocalSandbox implements ProviderSandbox {
     );
   }
 
-  /**
-   * `mv -f FROM TO` within the sandbox's folder, as its shell runs it: exit 0, or 1 with mv's
-   * complaint when there is nothing to move. Null for any other command.
-   */
-  private moved(argv: readonly string[]): { exitCode: number; stderr: string } | null {
-    const [program, force, from, to] = argv;
-    if (argv.length !== 4 || program !== 'mv' || force !== '-f') return null;
-    if (from === undefined || to === undefined) return null;
-    try {
-      mkdirSync(dirname(this.pathOf(to)), { recursive: true });
-      renameSync(this.pathOf(from), this.pathOf(to));
-      return { exitCode: 0, stderr: '' };
-    } catch {
-      return { exitCode: 1, stderr: `mv: cannot move ${from} to ${to}\n` };
-    }
-  }
-
   async start(command: Command): Promise<ProviderCommand> {
     this.ensureRunning();
     const env = localProcessEnv(process.env, { ...this.env, ...command.env });
@@ -446,12 +421,10 @@ class LocalSandbox implements ProviderSandbox {
     const isFollow = followHost !== undefined && sameArgv(command.argv, SESSION_FOLLOW_ARGV);
     const isPrintenv = command.argv.length === 1 && command.argv[0] === 'printenv';
     const finished = sameArgv(command.argv, SESSION_FINISH_ARGV) ? this.finishSessionHost() : null;
-    const moved = this.moved(command.argv);
     const keyFile = this.pathOf('pass-public-key.pem');
     if (isSessionStart) writeFileSync(keyFile, env.CONSOLA_PASS_PUBLIC_KEY ?? '');
-    // `printenv` prints the command's variables, a line each, as a sandbox's would; `mv -f` has
-    // moved its file already. Anything else but the template's scripts is not on it, as in a
-    // shell: exit 127.
+    // `printenv` prints the command's variables, a line each, as a sandbox's would. Anything else
+    // but the template's scripts is not on it, as in a shell: exit 127.
     const argv = isSessionStart
       ? [
           ...(this.options.sessionHost ?? STAND_IN_HOST),
@@ -478,15 +451,10 @@ class LocalSandbox implements ProviderSandbox {
             ]
           : finished !== null
             ? ['-e', `process.exit(${finished})`]
-            : moved !== null
-              ? [
-                  '-e',
-                  `process.stderr.write(${JSON.stringify(moved.stderr)}); process.exit(${moved.exitCode})`,
-                ]
-              : [
-                  '-e',
-                  `process.stderr.write(${JSON.stringify(`${command.argv[0]}: not found\n`)}); process.exit(127)`,
-                ];
+            : [
+                '-e',
+                `process.stderr.write(${JSON.stringify(`${command.argv[0]}: not found\n`)}); process.exit(127)`,
+              ];
     // A process group of its own: it outlives this process, and a stop from any process ends it
     // with all it started.
     const child = spawn(process.execPath, argv, {

@@ -5,16 +5,13 @@ import { EMPTY_RECORD_COPY_POINT } from './conversationRecordCopy.js';
 import { SESSION_CLAIM_MAX_BYTES } from './messages.js';
 import {
   fieldOfReason,
-  GIT_TOKEN_MAX,
   GIVE_UP_FIELD_MAX,
   isFieldPath,
-  isGitToken,
-  isModelKey,
+  isRelayToken,
+  isRelayUrl,
   isRunnerId,
   isSandboxId,
   LEASE_SECONDS,
-  MODEL_KEY_MAX,
-  MODEL_KEY_MIN,
   OFFER_HOLD_SECONDS,
   readBatchCall,
   readGiveUpCall,
@@ -25,8 +22,10 @@ import {
   readRunnerWork,
   readSealCall,
   readSessionClaim,
+  readSessionRelay,
   readUpdateCall,
   readWorkQuery,
+  RELAY_TOKEN_LENGTH,
   RUNNER_SLOTS_MAX,
   RUNNERS_ONLINE_WITHIN_SECONDS,
   TAKEOVER_WITHIN_SECONDS,
@@ -38,12 +37,10 @@ import type { WorkQuery } from './pool.js';
 /** What the other side really sends: the value after `JSON.stringify` and `JSON.parse`. */
 const wire = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
 
-/**
- * Made up, in the shape of GitHub's stateless installation tokens (`ghs_<app id>_<JWT>`, the
- * format every app's tokens have had since 2026-11-30): 520 characters, past the 255 the readers
- * once capped a token at.
- */
-const STATELESS_TOKEN = `ghs_1234567_eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiIxMjM0NTY3Iiwic3ViIjoiaW5zdGFsbGF0aW9uLTAwMDEiLCJyZXBvIjoic3Byb2NrZXQvY2F0YWxvZy1wb3J0YWwiLCJleHAiOjE3OTAwMDM2MDAsIm5vdGUiOiJtYWRlIHVwIGZvciB0ZXN0cyJ9.${'FakeSignatureForConsolaTests-0123456789_'.repeat(8).slice(0, 310)}`;
+/** Made up, in the shape of a 48-byte base64url MAC'd relay token (64 characters). */
+const RELAY_TOKEN = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-';
+
+const RELAY_URL = 'https://relay.sprocket.test';
 
 const SECRET = 'secret-ish-value';
 
@@ -351,42 +348,93 @@ describe('readRecordAnswer', () => {
   });
 });
 
-describe('isModelKey', () => {
-  it('takes visible ASCII of the agreed length', () => {
-    expect([MODEL_KEY_MIN, MODEL_KEY_MAX]).toEqual([8, 512]);
-    expect(isModelKey('sk-test-0123456789')).toBe(true);
-    expect(isModelKey('a'.repeat(MODEL_KEY_MIN))).toBe(true);
-    expect(isModelKey('a'.repeat(MODEL_KEY_MAX))).toBe(true);
-    expect(isModelKey('a'.repeat(MODEL_KEY_MIN - 1))).toBe(false);
-    expect(isModelKey('a'.repeat(MODEL_KEY_MAX + 1))).toBe(false);
-    expect(isModelKey('sk-test 0123456789')).toBe(false);
-    expect(isModelKey('sk-test-0123456789\n')).toBe(false);
-    expect(isModelKey('sk-test-012345678é')).toBe(false);
-    expect(isModelKey(12_345_678)).toBe(false);
+describe('isRelayUrl', () => {
+  it.each([
+    'https://relay.sprocket.test',
+    'https://relay.sprocket.test:8443',
+    'http://127.0.0.1:3400',
+    'http://localhost:3400',
+    'http://[::1]:3400',
+  ])('accepts %s', (value) => {
+    expect(isRelayUrl(value)).toBe(true);
+  });
+
+  it.each([
+    'http://relay.sprocket.test',
+    'http://0.0.0.0:3400',
+    'wss://relay.sprocket.test',
+    'ws://127.0.0.1:3400',
+    'https://u:p@relay.sprocket.test',
+    'https://relay.sprocket.test/',
+    'https://relay.sprocket.test/model',
+    'https://relay.sprocket.test?x=1',
+    'https://relay.sprocket.test#x',
+    'not a url',
+    '',
+    12_345,
+    null,
+  ])('refuses %s', (value) => {
+    expect(isRelayUrl(value)).toBe(false);
   });
 });
 
-describe('isGitToken', () => {
-  it('takes a token as opaque visible ASCII, up to the cap', () => {
-    expect(STATELESS_TOKEN).toHaveLength(520);
-    expect(GIT_TOKEN_MAX).toBe(4096);
-    expect(isGitToken(STATELESS_TOKEN)).toBe(true);
-    expect(isGitToken('ghs_0123456789abcdefABCDEF0123456789abcd')).toBe(true);
-    expect(isGitToken('t'.repeat(GIT_TOKEN_MAX))).toBe(true);
-    expect(isGitToken('t'.repeat(GIT_TOKEN_MAX + 1))).toBe(false);
-    expect(isGitToken('')).toBe(false);
-    expect(isGitToken('ghs_a b')).toBe(false);
-    // A line break would end the credential helper's `password=` line and start another.
-    expect(isGitToken(`${STATELESS_TOKEN}\nusername=someone`)).toBe(false);
-    expect(isGitToken('ghs_\u00e9')).toBe(false);
-    expect(isGitToken(12_345)).toBe(false);
+describe('isRelayToken', () => {
+  it('takes exactly 64 base64url characters', () => {
+    expect(RELAY_TOKEN_LENGTH).toBe(64);
+    expect(RELAY_TOKEN).toHaveLength(RELAY_TOKEN_LENGTH);
+    expect(isRelayToken(RELAY_TOKEN)).toBe(true);
+    expect(isRelayToken('a'.repeat(RELAY_TOKEN_LENGTH))).toBe(true);
+    expect(isRelayToken('a'.repeat(RELAY_TOKEN_LENGTH - 1))).toBe(false);
+    expect(isRelayToken('a'.repeat(RELAY_TOKEN_LENGTH + 1))).toBe(false);
+    expect(isRelayToken(`${'a'.repeat(63)}+`)).toBe(false);
+    expect(isRelayToken(`${'a'.repeat(63)}/`)).toBe(false);
+    expect(isRelayToken(`${'a'.repeat(63)}=`)).toBe(false);
+    expect(isRelayToken(`${'a'.repeat(63)} `)).toBe(false);
+    expect(isRelayToken(`${'a'.repeat(63)}\n`)).toBe(false);
+    expect(isRelayToken('')).toBe(false);
+    expect(isRelayToken(12_345)).toBe(false);
+  });
+});
+
+describe('readSessionRelay', () => {
+  const relay = { url: RELAY_URL, token: RELAY_TOKEN };
+
+  it('reads a valid relay', () => {
+    expect(readSessionRelay(wire(relay))).toEqual({ ok: true, value: relay });
+  });
+
+  it.each([
+    ['not an object', null],
+    ['an array', []],
+    ['no url', { token: RELAY_TOKEN }],
+    ['no token', { url: RELAY_URL }],
+    ['an extra field', { ...relay, extra: 1 }],
+    ['a non-origin url', { ...relay, url: `${RELAY_URL}/path` }],
+    ['a plain http non-loopback url', { ...relay, url: 'http://relay.sprocket.test' }],
+    ['a short token', { ...relay, token: 'short' }],
+  ])('refuses %s', (_name, value) => {
+    expect(readSessionRelay(wire(value)).ok).toBe(false);
+  });
+
+  it('names relay.url and relay.token without quoting values', () => {
+    const badUrl = readSessionRelay(wire({ url: `http://${SECRET}.test`, token: RELAY_TOKEN }));
+    expect(badUrl.ok).toBe(false);
+    if (!badUrl.ok) {
+      expect(fieldOfReason(badUrl.reason)).toBe('relay.url');
+      expect(badUrl.reason).not.toContain(SECRET);
+    }
+    const badToken = readSessionRelay(wire({ url: RELAY_URL, token: `${SECRET}!` }));
+    expect(badToken.ok).toBe(false);
+    if (!badToken.ok) {
+      expect(fieldOfReason(badToken.reason)).toBe('relay.token');
+      expect(badToken.reason).not.toContain(SECRET);
+    }
   });
 });
 
 describe('the claim', () => {
   const SESSION = 'session-sprocket-catalog-portal';
-  const KEY = 'sk-test-0123456789';
-  const TOKEN = STATELESS_TOKEN;
+  const relay = { url: RELAY_URL, token: RELAY_TOKEN };
   const start = {
     type: 'session.start',
     sessionId: SESSION,
@@ -400,13 +448,12 @@ describe('the claim', () => {
     lease: 4,
     leaseExpiresAt: 1_790_000_090,
     start,
-    modelKey: KEY,
-    gitToken: { token: TOKEN, expiresAt: 1_790_003_600 },
+    relay,
     takeover: null,
   };
-  const claimNoRepository = { ...claim, start: startNoRepository, gitToken: null };
+  const claimNoRepository = { ...claim, start: startNoRepository };
 
-  it('reads a claim with a token, one with no repository and one with a takeover', () => {
+  it('reads a claim with a repository, one with no repository and one with a takeover', () => {
     expect(readSessionClaim(wire(claim), SESSION)).toEqual({ ok: true, value: claim });
     expect(readSessionClaim(wire(claimNoRepository), SESSION)).toEqual({
       ok: true,
@@ -426,29 +473,43 @@ describe('the claim', () => {
   });
 
   it.each([
-    ['a token without a repository', { ...claimNoRepository, gitToken: claim.gitToken }],
-    ['a repository without a token', { ...claim, gitToken: null }],
+    ['a legacy modelKey field', { ...claim, modelKey: 'sk-test-0123456789' }],
+    ['a legacy gitToken field', { ...claim, gitToken: null }],
+    [
+      'legacy modelKey and gitToken instead of relay',
+      {
+        lease: 4,
+        leaseExpiresAt: 1_790_000_090,
+        start,
+        modelKey: 'sk-test-0123456789',
+        gitToken: { token: 'ghs_test', expiresAt: 1_790_003_600 },
+        takeover: null,
+      },
+    ],
     ['a start for another session', { ...claim, start: { ...start, sessionId: 'other' } }],
     [
       'a start that is an ack',
       { ...claim, start: { type: 'record.ack', sessionId: SESSION, sequence: 0 } },
     ],
     ['a start with an unknown field', { ...claim, start: { ...start, extra: 1 } }],
-    ['a key of 7 characters', { ...claim, modelKey: 'sk-1234' }],
-    ['a key with a space', { ...claim, modelKey: 'sk-test 0123456789' }],
-    ['a key that is no string', { ...claim, modelKey: 12_345_678 }],
+    ['a relay that is null', { ...claim, relay: null }],
+    [
+      'a relay with a bad url',
+      { ...claim, relay: { url: 'http://relay.sprocket.test', token: RELAY_TOKEN } },
+    ],
+    [
+      'a relay with a path in url',
+      { ...claim, relay: { url: `${RELAY_URL}/x`, token: RELAY_TOKEN } },
+    ],
+    ['a relay with a short token', { ...claim, relay: { url: RELAY_URL, token: 'short' } }],
+    [
+      'a relay with a bad character in token',
+      { ...claim, relay: { url: RELAY_URL, token: `${'a'.repeat(63)}+` } },
+    ],
+    ['a relay with an extra field', { ...claim, relay: { ...relay, extra: 1 } }],
     ['a fractional expiry', { ...claim, leaseExpiresAt: 1.5 }],
     ['an expiry of 0', { ...claim, leaseExpiresAt: 0 }],
     ['a negative lease', { ...claim, lease: -1 }],
-    ['a token with a space', { ...claim, gitToken: { token: 'ghs test', expiresAt: 5 } }],
-    ['an empty token', { ...claim, gitToken: { token: '', expiresAt: 5 } }],
-    [
-      'a token past the cap',
-      { ...claim, gitToken: { token: 't'.repeat(GIT_TOKEN_MAX + 1), expiresAt: 5 } },
-    ],
-    ['a token with a line break', { ...claim, gitToken: { token: `${TOKEN}\n`, expiresAt: 5 } }],
-    ['a token with an expiry of 0', { ...claim, gitToken: { token: TOKEN, expiresAt: 0 } }],
-    ['a token with an extra field', { ...claim, gitToken: { ...claim.gitToken, extra: 1 } }],
     [
       'a takeover with a bad sandbox id',
       { ...claim, takeover: { sandboxId: '-x', startedAt: 1, copy: null } },
@@ -517,28 +578,30 @@ describe('the claim', () => {
     );
     expect(point.ok).toBe(false);
     if (!point.ok) expect(point.reason).toMatch(/^`takeover.copy`/);
-    const mismatch = readSessionClaim(wire({ ...claim, gitToken: null }), SESSION);
-    expect(mismatch.ok).toBe(false);
-    if (!mismatch.ok) expect(mismatch.reason).toContain('gitToken');
-    const mismatch2 = readSessionClaim(
-      wire({ ...claimNoRepository, gitToken: claim.gitToken }),
+    const badRelayUrl = readSessionClaim(
+      wire({ ...claim, relay: { ...relay, url: 'http://relay.sprocket.test' } }),
       SESSION,
     );
-    expect(mismatch2.ok).toBe(false);
-    if (!mismatch2.ok) expect(mismatch2.reason).toContain('gitToken');
+    expect(badRelayUrl.ok).toBe(false);
+    if (!badRelayUrl.ok) expect(fieldOfReason(badRelayUrl.reason)).toBe('relay.url');
+    const badRelayToken = readSessionClaim(
+      wire({ ...claim, relay: { ...relay, token: 'short' } }),
+      SESSION,
+    );
+    expect(badRelayToken.ok).toBe(false);
+    if (!badRelayToken.ok) expect(fieldOfReason(badRelayToken.reason)).toBe('relay.token');
   });
 
-  it('never puts the model key or a token in a reason', () => {
-    const badKey = { ...claim, modelKey: `${KEY} with a space` };
-    const badToken = { ...claim, gitToken: { token: `${TOKEN} x`, expiresAt: 5 } };
-    const tokenWithoutRepository = { ...claimNoRepository, gitToken: claim.gitToken };
-    const keyAsSession = { ...claim, start: { ...start, sessionId: KEY } };
-    for (const value of [badKey, badToken, tokenWithoutRepository, keyAsSession]) {
+  it('never puts a relay address or token in a reason', () => {
+    const badUrl = { ...claim, relay: { url: `http://${SECRET}.test`, token: RELAY_TOKEN } };
+    const badToken = { ...claim, relay: { url: RELAY_URL, token: `${SECRET}!` } };
+    const secretAsSession = { ...claim, start: { ...start, sessionId: SECRET } };
+    for (const value of [badUrl, badToken, secretAsSession]) {
       const result = readSessionClaim(wire(value), SESSION);
       expect(result.ok).toBe(false);
       if (!result.ok) {
-        expect(result.reason).not.toContain(KEY);
-        expect(result.reason).not.toContain(TOKEN);
+        expect(result.reason).not.toContain(SECRET);
+        expect(result.reason).not.toContain(RELAY_TOKEN);
       }
     }
   });
@@ -571,8 +634,7 @@ describe('the claim', () => {
     const largest = {
       ...claim,
       start: { ...start, agentRun },
-      modelKey: 'k'.repeat(512),
-      gitToken: { token: 't'.repeat(GIT_TOKEN_MAX), expiresAt: 1_790_003_600 },
+      relay: { url: RELAY_URL, token: RELAY_TOKEN },
       takeover: { sandboxId: 's'.repeat(128), startedAt: 1_789_999_000, copy: null },
     };
 
@@ -604,28 +666,20 @@ describe('the claim', () => {
 });
 
 describe('the renewal', () => {
-  const TOKEN = STATELESS_TOKEN;
   const renewal = { leaseExpiresAt: 1_790_000_090, stop: false };
 
-  it('reads a renewal with and without a new token', () => {
+  it('reads a renewal', () => {
     expect(readRenewal(wire(renewal))).toEqual({ ok: true, value: renewal });
-    const withToken = {
-      ...renewal,
-      stop: true,
-      gitToken: { token: TOKEN, expiresAt: 1_790_003_600 },
-    };
-    expect(readRenewal(wire(withToken))).toEqual({ ok: true, value: withToken });
+    const stopped = { ...renewal, stop: true };
+    expect(readRenewal(wire(stopped))).toEqual({ ok: true, value: stopped });
   });
 
   it.each([
-    ['a null token', { ...renewal, gitToken: null }],
-    ['a bad token', { ...renewal, gitToken: { token: 'a b', expiresAt: 5 } }],
-    [
-      'a token past the cap',
-      { ...renewal, gitToken: { token: 't'.repeat(GIT_TOKEN_MAX + 1), expiresAt: 5 } },
-    ],
+    ['a legacy gitToken field', { ...renewal, gitToken: { token: 'ghs_test', expiresAt: 5 } }],
+    ['a null legacy gitToken field', { ...renewal, gitToken: null }],
     ['stop that is no boolean', { ...renewal, stop: 'no' }],
     ['no stop', { leaseExpiresAt: 5 }],
+    ['no leaseExpiresAt', { stop: false }],
     ['a fractional expiry', { ...renewal, leaseExpiresAt: 1.5 }],
     ['an expiry of 0', { ...renewal, leaseExpiresAt: 0 }],
     ['an extra field', { ...renewal, extra: 1 }],
@@ -633,13 +687,11 @@ describe('the renewal', () => {
     expect(readRenewal(wire(value)).ok).toBe(false);
   });
 
-  it('refuses what is no object, and never quotes a token', () => {
+  it('refuses what is no object, and never quotes a value', () => {
     expect(readRenewal(null).ok).toBe(false);
-    const result = readRenewal(
-      wire({ ...renewal, gitToken: { token: `${TOKEN} x`, expiresAt: 5 } }),
-    );
+    const result = readRenewal(wire({ ...renewal, stop: SECRET }));
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.reason).not.toContain(TOKEN);
+    if (!result.ok) expect(result.reason).not.toContain(SECRET);
   });
 });
 
@@ -648,7 +700,7 @@ describe('a claim given up', () => {
     runnerId: 'runner-1',
     lease: 0,
     reason: 'claim_unreadable',
-    field: 'gitToken.token',
+    field: 'relay.token',
   };
 
   it('reads a give-up, with and without the field its reader refused', () => {
@@ -661,7 +713,7 @@ describe('a claim given up', () => {
     ['another reason', { ...call, reason: 'bored' }],
     ['no reason', { runnerId: 'runner-1', lease: 0 }],
     ['a field that is a value', { ...call, field: 'ghs_1234567_eyJhbGci.x y' }],
-    ['a field with a backquote', { ...call, field: 'gitToken`' }],
+    ['a field with a backquote', { ...call, field: 'relay`' }],
     ['an empty field', { ...call, field: '' }],
     ['a null field', { ...call, field: null }],
     ['a field past its cap', { ...call, field: 'a'.repeat(GIVE_UP_FIELD_MAX + 1) }],
@@ -673,17 +725,15 @@ describe('a claim given up', () => {
   });
 
   it("takes a field's path alone out of a reader's reason, never what it held", () => {
-    expect(isFieldPath('gitToken.token')).toBe(true);
+    expect(isFieldPath('relay.token')).toBe(true);
     expect(isFieldPath('a'.repeat(GIVE_UP_FIELD_MAX))).toBe(true);
-    expect(isFieldPath('gitToken token')).toBe(false);
-    expect(fieldOfReason('`gitToken.token` is not a git token')).toBe('gitToken.token');
+    expect(isFieldPath('relay token')).toBe(false);
+    expect(fieldOfReason('`relay.token` is not a relay token')).toBe('relay.token');
     expect(fieldOfReason('`start` is not a session start: `agentRun` is not an object')).toBe(
       'start',
     );
     expect(fieldOfReason('the claim is not an object')).toBeUndefined();
     expect(fieldOfReason('`a b` is not a field')).toBeUndefined();
-    // The claim the runner refused before 4096: its reason names the field, and the field alone
-    // goes to the cell.
     const start = {
       type: 'session.start',
       sessionId: 's1',
@@ -692,22 +742,21 @@ describe('a claim given up', () => {
       harness: 'claude',
       passPublicKeyPem: 'key',
     };
-    const token = `${STATELESS_TOKEN}${'x'.repeat(GIT_TOKEN_MAX)}`;
+    const badToken = `${SECRET}!${'x'.repeat(80)}`;
     const refusal = readSessionClaim(
       wire({
         lease: 1,
         leaseExpiresAt: 5,
         start,
-        modelKey: 'sk-test-0123456789',
-        gitToken: { token, expiresAt: 5 },
+        relay: { url: RELAY_URL, token: badToken },
         takeover: null,
       }),
       's1',
     );
     expect(refusal.ok).toBe(false);
     if (!refusal.ok) {
-      expect(fieldOfReason(refusal.reason)).toBe('gitToken.token');
-      expect(refusal.reason).not.toContain(STATELESS_TOKEN.slice(0, 20));
+      expect(fieldOfReason(refusal.reason)).toBe('relay.token');
+      expect(refusal.reason).not.toContain(SECRET);
     }
   });
 });

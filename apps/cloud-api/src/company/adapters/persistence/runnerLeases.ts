@@ -55,12 +55,13 @@ const leaseColumns = {
   gitTokenExpiresAt: runnerLeases.gitTokenExpiresAt,
 };
 
-/** A claim's columns: the lease's, the agent run its start was queued with, and its kept token. */
+/** A claim's columns: the lease's, the agent run its start was queued with, and its kept tokens. */
 const claimColumns = {
   ...leaseColumns,
   agentRun: runnerLeases.agentRun,
   gitTokenSealed: runnerLeases.gitTokenSealed,
   gitTokenNumber: runnerLeases.gitTokenNumber,
+  relayTokenSealed: runnerLeases.relayTokenSealed,
 };
 
 type Row = Omit<
@@ -325,7 +326,7 @@ export function createRunnerLeaseStore(db: Database): RunnerLeaseStore {
           lease: Row &
             Pick<
               typeof runnerLeases.$inferSelect,
-              'agentRun' | 'gitTokenSealed' | 'gitTokenNumber'
+              'agentRun' | 'gitTokenSealed' | 'gitTokenNumber' | 'relayTokenSealed'
             >,
         ) =>
           copyPointOn(tx, sessionId).then((copy) => ({
@@ -334,6 +335,7 @@ export function createRunnerLeaseStore(db: Database): RunnerLeaseStore {
             copy,
             agentRun: agentRunOf(lease.agentRun),
             gitToken: keptTokenOf(lease),
+            relayTokenSealed: lease.relayTokenSealed,
           }));
         // A claim made again by the runner that made it (its answer lost on the wire) is answered
         // the lease as it stands; any other at a number the lease left is another runner's, or
@@ -447,6 +449,21 @@ export function createRunnerLeaseStore(db: Database): RunnerLeaseStore {
         .where(heldAt(sessionId, number))
         .returning({ sessionId: runnerLeases.sessionId });
       return pinned.length === 1;
+    },
+
+    async keepRelayToken(sessionId, number, sealed, gitPin) {
+      if (!isLeaseNumber(number)) return false;
+      const changes: Changes = { relayTokenSealed: sealed };
+      if (gitPin !== undefined && gitPin !== null) {
+        changes.gitInstallationId = gitPin.installationId;
+        changes.gitRepositoryId = gitPin.repositoryId;
+      }
+      const kept = await db
+        .update(runnerLeases)
+        .set(changes)
+        .where(heldAt(sessionId, number))
+        .returning({ sessionId: runnerLeases.sessionId });
+      return kept.length === 1;
     },
 
     async askStop(sessionId) {

@@ -1904,12 +1904,15 @@ describe('a runner and its passes', () => {
     string,
     unknown
   >;
-  /** The runner's settings, and the key that opens each claim's sealed model key. */
+  /** The runner's settings, the key that opens model keys, and the relay's settings. */
   const RUNNER = {
     RUNNER_SECRET,
     PASS_PRIVATE_KEY: JSON.stringify(passJwk),
     SESSION_SECRETS_KEY: randomBytes(32).toString('base64'),
     CONNECTION_SECRETS_KEY: randomBytes(32).toString('base64'),
+    RELAY_SECRET: 'sprocket-company-relay-secret-0123456789abcdef',
+    RELAY_URL: 'http://127.0.0.1:3300',
+    RELAY_INTERNAL_URL: 'http://127.0.0.1:3301',
   };
 
   /** A session row of `who`, in their workspace, as the shared pool records it. */

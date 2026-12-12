@@ -19,9 +19,11 @@ session ends and lets each lease go once its session's end and its record are
 taken. It takes over the sessions of a runner that went away ("Taking a session
 over", below), and as it stops it leaves its own running for another runner to
 take over.
-It runs no conversation itself, and holds no workspace's credential: a
-session's model key and git token come with its claim. The design is "Cloud ·
-Design: Shared runner pools",
+It runs no conversation itself, and holds no workspace's credential: each
+session's relay address and per-session bearer token come with its claim, while
+the relay (`apps/relay`) holds the model key and minted GitHub tokens off the
+runner and out of the sandbox. The design is "Cloud · Design: Shared runner
+pools",
 https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38;
 the calls are the protocol's ("The pool's calls").
 
@@ -35,10 +37,10 @@ The messages are `@consola/runner-protocol`'s; read its `AGENTS.md` first.
 
 ## It loads no agent code
 
-The runner holds the most secrets of the three (the pool's secret, the E2B
-key, and the model key and git tokens of every session it holds), so it loads
-nothing it does not need: no t3 code, no agent SDK, no orchestration, harness
-or conversation package, and no host.
+The runner holds secrets of its own (the pool's secret, the E2B key, and the
+session relay token of every session it holds), so it loads nothing it does not
+need: no t3 code, no agent SDK, no orchestration, harness or conversation
+package, and no host.
 
 - **Its packages.** `package.json`'s `dependencies` are exactly
   `@consola/logging`, `@consola/runner-protocol`, `@consola/sandbox`,
@@ -74,7 +76,7 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   before a call the cell did not answer is made again, and the `LeaseBook`,
   the one record of which lease the runner holds for each session and where
   its end stands); and the secrets it scrubs (`sessionSecrets.ts`: its own,
-  and each held session's model key and git tokens from its claim to its
+  and each held session's relay token and sandbox headers from its claim to its
   release); and the runner's log, the port its adapters say what happened
   through (`log.ts`: `Log`, each line an Effect, and `effectLog`, which makes
   one of a logger that writes as it is called). No `node:` builtin, no
@@ -119,21 +121,11 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   as before the call was made). A takeover's claim is never given up, since
   its session ran before it and `claim_unreadable` says nothing ran: it is
   logged, claimed no more, and its lease left to run out at the cell, whose
-  sweep offers the session again or ends it `runner_lost`. A
-  renewal's landed at the cell, and a stop still comes by the long poll (a
-  `stop` work), so what the runner misses is the renewal's expiry and any
-  fresh git token in it: it is logged once per session, naming the field
-  alone, and the renewals go on. The session fails (`SandboxSessions.fail`,
-  `RENEWAL_UNREADABLE`, in the runner's own words, once) only once the git
-  token it holds (its claim's, or the last a renewal brought) is within
-  `GIT_TOKEN_MARGIN_MS` (a lease term) of running out while a renewal that
-  could not be read may have carried the fresh one, that is, with no token
-  read since it: the cell brings no other until that one nears its end, and
-  git would be refused with no word of why. A reader that refuses the whole
-  answer loses the token in it whatever field it named first, so the field
-  decides nothing. A session with no token never fails for it, and one that
-  fails has its lease renewed and let go as any ended session's. While the
-  cell is away a session holds at most `UPDATES_HELD_MAX` (32) updates that
+  sweep offers the session again or ends it `runner_lost`. A renewal's landed
+  at the cell, and a stop still comes by the long poll (a `stop` work), so what
+  the runner misses is the renewal's expiry: it is logged once per session,
+  naming the field alone, and the renewals go on. While the cell is away a
+  session holds at most `UPDATES_HELD_MAX` (32) updates that
   are not its end; past it the oldest title or report goes (the next replaces
   it), else the oldest of the rest, never an end, with one line per session
   per outage. A keeper renews a third
@@ -188,10 +180,9 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   thread's stored events in the wire's JSON, spelled out since the runner
   imports no conversation package, so a client can read them; with
   `--record-thread <id>` one whose head names another thread, as an agent
-  could), `gitTokens.ts` (`madeUpGitToken`: a made-up token in the shape of
-  GitHub's stateless installation tokens, 520 characters, for every test that
-  hands out, writes or scrubs one) and `recordModules.ts` (above). No other
-  ring reaches it, so only
+  could), `relayTokens.ts` (`madeUpRelayToken`: a made-up 64-character
+  base64url session relay token for every test that hands out or scrubs one)
+  and `recordModules.ts` (above). No other ring reaches it, so only
   `*.test.ts` files, a test's `node` and `scripts/agent-run-smoke.ts`, which
   plays the cell with `standInCell.ts`, use it; it may reach `bin.ts` to run
   its command.
@@ -208,7 +199,7 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   its teardown kills) and `standInRecord.ts`, and spawns
   `localRunner.ts` with node (`--api-url http://127.0.0.1:<port>`, the built
   cloud app's address, with `CONSOLA_RUNNER_SECRET` alone of the runner's
-  variables, since a session's model key and git token come with its claim)
+  variables, since a session's relay address and token come with its claim)
   with `CONSOLA_TEST_SESSION_HOST` naming `@consola/host`'s
   `src/testing/replaySession.ts` and its fixture, so its sandboxes run the real
   host over a replayed Claude, or, for its record's case, the stand-in with
@@ -271,7 +262,7 @@ sessions whose runner went away (`takeovers: true`: its poll says so), as
   to `RUNNER_SLOTS_MAX` (default 10). `--harnesses` is a comma-separated list
   of known harnesses (`isHarness`), each once, at least one (default
   `claude,codex`): the runner offers them whatever its environment holds, since
-  a session's model key comes with its claim.
+  a session's model calls go through the relay named in its claim.
 - **Environment.** `CONSOLA_RUNNER_SECRET` (the pool's secret, sent only in a
   header; printable characters with no space) and `E2B_API_KEY`, the key of
   the E2B account its sandboxes run on ("The provider"); these two are
@@ -281,8 +272,9 @@ sessions whose runner went away (`takeovers: true`: its poll says so), as
   `consola-session`, and the host's `template:build` builds under the same
   name: a branch
   can build `consola-session-<branch>` while another runner keeps the real one.
-  The runner holds no workspace's credential: a model key (the workspace's, in
-  Settings › Model keys) and a git token come with each session's claim.
+  The runner holds no workspace's credential: each session's relay URL and
+  per-session bearer token come with its claim, while `apps/relay` resolves the
+  workspace's model key and GitHub tokens off the runner and out of the sandbox.
 - **Variables it no longer reads** (`NO_LONGER_READ`):
   `CONSOLA_RUNNER_REPOSITORIES`, `GIT_TOKEN`, `GH_TOKEN`, `ANTHROPIC_API_KEY`
   and `OPENAI_API_KEY`. Each is looked at for presence alone (never its
@@ -312,10 +304,10 @@ sessions whose runner went away (`takeovers: true`: its poll says so), as
   `localProvider.test.ts`). Only when a test asks for it (`recordEnvForTests`,
   which `localRunner.ts` sets from `CONSOLA_TEST_RECORD_SANDBOX_ENV=1`, as the
   end-to-end test sets it) does it write the variables a sandbox was made with,
-  its model key among them, to `LOCAL_SANDBOX_ENV_FILE` in its folder (`0600`,
+  its relay token among them, to `LOCAL_SANDBOX_ENV_FILE` in its folder (`0600`,
   gone with the sandbox), for that test to read; never by default, since
   `scripts/agent-run-smoke.ts --runner src/testing/localRunner.ts` can hand it
-  a real key. The start script gives the host `--follow-socket
+  a real token. The start script gives the host `--follow-socket
   <tmpdir>/cls-<id>.sock` after its other flags (a create whose path would take
   100 bytes or more is refused, `invalid`, so a test's `TMPDIR` is short). The
   socket sits straight in the runner's `TMPDIR`, so that folder must be private
@@ -328,9 +320,8 @@ sessions whose runner went away (`takeovers: true`: its poll says so), as
   arguments before `follow --socket <that path>`, with the sandbox's variables
   and the command's `CONSOLA_FOLLOW_FROM`; with none named, or with
   `CONSOLA_TEST_FOLLOW=missing`, `followMissingForTests`, it exits 127, `not
-  found`, as a template made before it), `mv -f FROM TO` within the sandbox's
-  folder (how a git token is put in place; any other command but these exits
-  127). Every command is a process group of its own (`detached`), which
+  found`, as a template made before it; any other command but these and
+  `printenv` exits 127). Every command is a process group of its own (`detached`), which
   outlives the runner that started it, as a sandbox's commands do. A released
   command (`release`) runs on: its pipes close in the runner (the host's next
   write fails with EPIPE, which it outlives), its listeners hear nothing more
@@ -342,7 +333,7 @@ sessions whose runner went away (`takeovers: true`: its poll says so), as
   `isSandboxId` reads. With `CONSOLA_TEST_SANDBOX_ROOT` (`root`) each sandbox is
   `<root>/<id>/` with its record, `SANDBOX_RECORD_FILE` (`sandbox.json`,
   written whole by a rename, `0600` in a folder made `0700`, gone with the
-  sandbox): its id, folder, variables (the model key among them), follow
+  sandbox): its id, folder, variables (the relay token among them), follow
   socket's path, whether it stopped, the session host's pid, whether the host
   was asked to finish, and the pid of each command started in it that was not
   seen to end, whichever process started it. So a runner in another process
@@ -353,36 +344,25 @@ sessions whose runner went away (`takeovers: true`: its poll says so), as
   test asks (`recordEnvForTests`).
 - **A session's sandbox** (`adapters/sandboxSessions.ts`). Each session the
   work claims (`work.ts`) is started from its claim (the protocol's
-  `SessionClaim`): its start, the workspace's model key and, with a repository,
-  a git token. A claim for a harness the runner does not run is `failed`, with
-  no sandbox (`harnessRefusal`; the work fails one before it starts anything).
-  Otherwise the sandbox is created from the template
-  `consola-session` (or `CONSOLA_SESSION_TEMPLATE`'s, both read with
-  `@consola/runner-protocol`'s `readSessionTemplate`, as the host's
-  `template:build` reads them) with `CONSOLA_SESSION_ID`, `CONSOLA_HARNESS`,
-  `CONSOLA_REPOSITORY`, `CONSOLA_PASS_PUBLIC_KEY`,
-  `CONSOLA_SESSION_IDLE_MINUTES`, the claim's model key under its harness's
-  variable alone and, with a repository, `CONSOLA_GIT_TOKEN_FILE`
-  (`/workspace/.consola/git-token`, `GIT_TOKEN_FILE`, which the template's git
-  helper reads each time; an agent run's also gets `CONSOLA_GH_TOKEN_FILE`, the
-  same path, for `gh`; `sandboxEnvFor`, which never gives a token itself: no
-  `GIT_TOKEN`, no `GH_TOKEN`). Right after `create`, before anything else is
-  said about the session, the runner says an update with no change but the
-  sandbox's id (`UpdateCall.sandboxId`), so a runner that takes the session over
-  can find it. With a repository, before the start script runs (beside an agent
-  run's files, after them), the claim's token is written to
-  `GIT_TOKEN_NEXT_FILE` (`…/git-token.next`) with the provider's `writeFile`,
-  then moved over the token's file by `mv -f` (`GIT_TOKEN_MOVE_ARGV`, an
-  argument list naming the two paths and no token), all within
-  `SANDBOX_CALL_TIMEOUT`: the token is never in a variable or on a command
-  line. A write that fails, or a move that exits non-zero, fails the session
-  (`The session's git token could not be written into the sandbox: …`) and
-  stops its sandbox, like a failed `create`. A fresh token the work hands in
-  (`writeGitToken`, from a renewal) is written the same way, one write at a
-  time per session, each writing the newest the session holds, so the newest
-  lands last; one that fails is logged, never quoted. Then the runner runs
-  `consola-session-start`, its output only
-  listened to (`keepOutput: false`). It is created locked, with no
+  `SessionClaim`): its start and its session relay (`{ url, token }`). A claim
+  for a harness the runner does not run is `failed`, with no sandbox
+  (`harnessRefusal`; the work fails one before it starts anything). Otherwise
+  the sandbox is created from the template `consola-session` (or
+  `CONSOLA_SESSION_TEMPLATE`'s, both read with `@consola/runner-protocol`'s
+  `readSessionTemplate`, as the host's `template:build` reads them) with
+  `CONSOLA_SESSION_ID`, `CONSOLA_HARNESS`, `CONSOLA_REPOSITORY` (when defined),
+  `CONSOLA_PASS_PUBLIC_KEY`, `CONSOLA_SESSION_IDLE_MINUTES`,
+  `CONSOLA_RELAY_URL`, `CONSOLA_RELAY_TOKEN`, and for `claude` also
+  `ANTHROPIC_BASE_URL` (`${relay.url}/model/claude`), `ANTHROPIC_AUTH_TOKEN`
+  (`relay.token`) and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`
+  (`sandboxEnvFor`; never `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GIT_TOKEN`,
+  `GH_TOKEN`, `CONSOLA_GIT_TOKEN_FILE` or `CONSOLA_GH_TOKEN_FILE`). Right after
+  `create`, before anything else is said about the session, the runner says an
+  update with no change but the sandbox's id (`UpdateCall.sandboxId`), so a
+  runner that takes the session over can find it. For an agent run it writes the
+  run's files and `agent-run.json`, then runs `consola-session-start`, its
+  output only listened to (`keepOutput: false`). No git token file is ever
+  written into the sandbox. It is created locked, with no
   `publicPorts`: every port the sandbox listens on (a dev server the person
   approves included) needs the provider's credential, which no browser holds.
   The runner reports it with the host's address (`hostHeaders`), the cell keeps
@@ -392,13 +372,11 @@ sessions whose runner went away (`takeovers: true`: its poll says so), as
   ignored; a start once the runner is stopping is `failed`, with no sandbox,
   since nothing would stop it. Every update is said through the work's update
   sender (`say`, `makeUpdateSender`), scrubbed first.
-  - **Around a start.** The work forks a session's start, so its stop, its
-    abandon and a fresh token can come before the start began or while it
-    runs. A stop before it makes no sandbox, and the session is `failed`
-    (`The session was stopped before it was ready.`); a stop while the
-    sandbox is being made stops it once made (its id said first), and before
-    `ready` is `failed` the same way. A token before the sandbox is made is
-    kept, and the start writes the newest it holds instead of its claim's. An
+  - **Around a start.** The work forks a session's start, so its stop and its
+    abandon can come before the start began or while it runs. A stop before it
+    makes no sandbox, and the session is `failed` (`The session was stopped
+    before it was ready.`); a stop while the sandbox is being made stops it once
+    made (its id said first), and before `ready` is `failed` the same way. An
     abandon before the start makes it do nothing. The runner remembers the
     sessions whose path here is over (and what was asked about one whose start
     has not begun) up to `REMEMBERED_SESSIONS_MAX` each, so an ask that comes
@@ -413,17 +391,15 @@ sessions whose runner went away (`takeovers: true`: its poll says so), as
     `SANDBOX_CALL_TIMEOUT`), never killing it, and never stops its sandbox or
     asks its provider anything more: a call already under way (a create, a
     file's write) runs on, but nothing follows it (a sandbox still being made
-    is left running once made; a token being written is not moved into place,
-    and one waiting behind it is not written; no further batch of an agent
-    run's files is written), and the cell's stop reaches it no more. It
-    returns once the session's path here is over.
+    is left running once made; no further batch of an agent run's files is
+    written), and the cell's stop reaches it no more. It returns once the
+    session's path here is over.
 - **A session with no repository** (a `session.start` that leaves
-  `repository` out: an agent run of a factory that names none; its claim
-  brings no git token). Its sandbox gets no `CONSOLA_REPOSITORY`, neither
-  `CONSOLA_GIT_TOKEN_FILE` nor `CONSOLA_GH_TOKEN_FILE` (`sandboxEnvFor`), and
-  no token file is written, nor a fresh token, so its agents can push nowhere;
-  the start script clones nothing and leaves `/workspace/repo` empty, where the
-  host works. An agent run's files still go
+  `repository` out: an agent run of a factory that names none). Its sandbox gets
+  no `CONSOLA_REPOSITORY` (`sandboxEnvFor`), while still receiving its relay
+  variables for model calls; the relay refuses git/GitHub routes for a session
+  with no repository, and the start script clones nothing and leaves
+  `/workspace/repo` empty, where the host works. An agent run's files still go
   under `AGENT_RUN_FACTORY_DIR`. The templates built before 2026-11-27 clone
   unconditionally, so such a session fails there until they are rebuilt
   (`packages/host/sandbox-template/README.md`).
@@ -498,20 +474,18 @@ sessions whose runner went away (`takeovers: true`: its poll says so), as
 - **An agent run's sandbox** (a `session.start` with `agentRun`; the protocol's
   `AGENTS.md`, "Agent runs"). Nothing else about an ordinary session changes.
   - Its variables (`sandboxEnvFor`) add `CONSOLA_AGENT_RUN`
-    (`/workspace/.consola/agent-run.json`, `AGENT_RUN_FILE`), `CONSOLA_CHECKOUT_REF`
-    and `CONSOLA_CHECKOUT_SHA` when the run names a `checkout`, and, when the run
-    has a repository, `CONSOLA_GH_TOKEN_FILE`, the git token's file, which the
-    template's `gh` wrapper reads at every call, so `gh` acts as the token's user
-    with the newest token (never `GH_TOKEN`).
+    (`/workspace/.consola/agent-run.json`, `AGENT_RUN_FILE`), and
+    `CONSOLA_CHECKOUT_REF` and `CONSOLA_CHECKOUT_SHA` when the run names a
+    `checkout` (never `GH_TOKEN` or `CONSOLA_GH_TOKEN_FILE`: the template's
+    `gh` wrapper routes through `CONSOLA_RELAY_URL` with `CONSOLA_RELAY_TOKEN`).
   - Once the sandbox is made and before its start script runs, the runner writes
     each of the run's `files` at `/workspace/factory/<path>`
     (`AGENT_RUN_FACTORY_DIR`) and the whole run as JSON at `AGENT_RUN_FILE`
-    (`agentRunFilesFor`, eight at a time), all within `SANDBOX_CALL_TIMEOUT`, and
-    then, with a repository, the git token's file ("A session's sandbox"). A
+    (`agentRunFilesFor`, eight at a time), all within `SANDBOX_CALL_TIMEOUT`. A
     write that fails or takes longer fails the session, naming the file, and
     stops its sandbox, like a failed `create`.
-  - The start script fetches the checkout's ref after the clone, through the same
-    helper, checks its commit out detached and starts nothing unless `HEAD` is
+  - The start script fetches the checkout's ref after the clone through the
+    relay, checks its commit out detached and starts nothing unless `HEAD` is
     that commit (a failure is its one `clone-failed` line), then passes
     `--agent-run "$CONSOLA_AGENT_RUN"` to the host.
   - The host's `{"type":"agent-run","state":…,"summary"?:…,"agents"?:[…]}` line
@@ -524,14 +498,13 @@ sessions whose runner went away (`takeovers: true`: its poll says so), as
     apps/runner/scripts/agent-run-smoke.ts --repository <owner/name> --agent-run
     <file.json> [--harness claude] [--timeout-minutes 45]`. Its cell is
     `testing/standInCell.ts` on loopback, which the runner reaches with
-    `--api-url`; the session's claim brings the harness's key
-    (`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`) and a git token (`GIT_TOKEN`),
-    which the tool reads from its own environment (lines of that `.env` the
-    runner never reads) and keeps out of the runner's. It prints each update
-    as a line, the run's summary at its end, and, for a client to watch the
-    chat with, the host's `ws:` address, the session's id and a fresh pass
-    every four minutes (and on SIGUSR1); it has the cell stop the session,
-    stops the runner, and exits 0 only for `done`.
+    `--api-url`; the session's claim brings the session relay address and
+    bearer token (`CONSOLA_RELAY_URL` and `CONSOLA_RELAY_TOKEN`), which the
+    tool reads from its own environment and keeps out of the runner's. It
+    prints each update as a line, the run's summary at its end, and, for a
+    client to watch the chat with, the host's `ws:` address, the session's id
+    and a fresh pass every four minutes (and on SIGUSR1); it has the cell stop
+    the session, stops the runner, and exits 0 only for `done`.
 - **What an end becomes** (`updateForExit`), said once, through the work's
   update sender, which sends it until the cell takes it. Before `ready`, every
   end is `failed`, never `stopped` (the cell keeps a starting session starting on
@@ -651,18 +624,17 @@ sessions whose runner went away (`takeovers: true`: its poll says so), as
   `CONSOLA_RUNNER_SECRET` and `E2B_API_KEY`; `bin.test.ts` fails on a
   secret-named variable the runner's source reads for its value that the list
   lacks. What it scrubs is a `SessionSecrets` (`core/sessionSecrets.ts`): those
-  two from the start, and each held session's model key and git tokens, added at
-  its claim (a takeover's as a start's, and a token a renewal rotated in too, so
-  the old one stays scrubbed) and forgotten at its release or abandon, which
-  waits for the session's last line to be read (`settled`), so a key or token is
-  taken out of every log line, update and record line from the claim that
+  two from the start, and each held session's relay token, added at its claim
+  (a takeover's as a start's) and forgotten at its release or abandon, which
+  waits for the session's last line to be read (`settled`), so the relay token
+  is taken out of every log line, update and record line from the claim that
   brought it until the session is released. A session's sandbox headers (its
   ports' credential, `hostHeaders` and a link's `headers`) join the set as the
   runner has them, for every log line. The runner's log is scrubbed of the
   set's values by `@consola/logging` ("Logging", below). Every update is
   scrubbed of them by the runner itself (`scrubSecrets`, as they are and
   URL-encoded, each made the protocol's `REDACTED`, as the start script makes
-  the git token), errors and titles before they are bounded to 1000
+  the relay token), errors and titles before they are bounded to 1000
   characters, an agent run's report
   before it is bounded to the protocol's caps (`scrubUpdate`), a
   command's stderr as it arrives, before its tail is cut (`StderrTail` holds back
@@ -676,7 +648,7 @@ sessions whose runner went away (`takeovers: true`: its poll says so), as
   (`runnerLog`; `packages/logging/AGENTS.md`), made by `main` over the
   one `SessionSecrets` it hands `parseRunnerArgs`, so every line is scrubbed
   of what the set holds as it is written: the pool's secret and the E2B key
-  for good, and each held session's key, tokens and sandbox headers. Each
+  for good, and each held session's relay token and sandbox headers. Each
   line is one JSON object on stderr, naming the service `runner`, never on
   stdout. It is written to fd 2 synchronously (`writeStderr`, `writeSync`, a
   full pipe waited on a millisecond at a time for a second at most), so a
@@ -720,8 +692,8 @@ in the runner's scope: a sender for each copy with something to send, and
   whole), and is measured after the scrub. The agent can print a token into
   its conversation, and the record is kept by the cell for good. The secrets
   are the runner's `SessionSecrets`, which the copies follow as they change:
-  a session's model key and git token from its claim, and a token a renewal
-  rotated in, are taken out of every line read after they came.
+  a session's relay token from its claim is taken out of every line read after
+  it came.
 - **A document's chunks are never changed**: the cell checks a
   document's bytes against its hash, so a scrub would only spoil them. A chunk
   that holds a secret, alone or joined to the end of the chunk before it of
@@ -895,33 +867,23 @@ offers it as a takeover to a runner whose poll says `takeovers`
 design is "Cloud · Design: Shared runner pools", "Leases and takeover" and
 "Picking the copy up",
 https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38.
-The work holds it as it holds a start (its lease in the book, its model key and
-git token among the secrets from the claim on) and hands it to
-`SandboxSessions.takeOver`, which takes a start's path (`runSession`): only how
-its sandbox and command are had differs (`followSandbox` where a start has
-`startSandbox`).
+The work holds it as it holds a start (its lease in the book, its relay token
+among the secrets from the claim on) and hands it to `SandboxSessions.takeOver`,
+which takes a start's path (`runSession`): only how its sandbox and command are
+had differs (`followSandbox` where a start has `startSandbox`).
 
 - **Its sandbox and command.** In order, each provider's call within
   `SANDBOX_CALL_TIMEOUT`: `attach(sandboxId)`; its lifetime renewed at once
   (what is left of the cap, `SANDBOX_LEASE_SECONDS` at most), then every
-  `SANDBOX_LEASE_RENEW_SECONDS`; with a repository, its claim's git token put
-  over the token's file the way a fresh one is (`GIT_TOKEN_NEXT_FILE`, then
-  `mv -f`); its record's copy resumed where the cell holds it
-  (`RecordCopier.resume`, "Copying a session's record out"); then the
+  `SANDBOX_LEASE_RENEW_SECONDS`; its record's copy resumed where the cell holds
+  it (`RecordCopier.resume`, "Copying a session's record out"); then the
   template's follow script (`SESSION_FOLLOW_ARGV`, `consola-session-follow`)
   with `CONSOLA_FOLLOW_FROM` (`FOLLOW_FROM_VARIABLE`) the point as JSON, which
   runs `consola-host follow` at the host's follow socket
-  (`packages/host/AGENTS.md`, "Following the session again"). The token
-  matters: the sandbox's file holds the token the runner before wrote, which
-  usually runs out first, while the cell mints a new one at every claim, a
-  takeover's included, and brings a fresh one by renewal only once that one
-  has under 15 minutes left. A token fresher than the claim's that came
-  before the attach is written instead, and every fresh one after it as it
-  comes. A write that fails is logged, never quoted, and the takeover goes on:
-  the next fresh token tries again. It says no sandbox id (the cell has it).
-  Known limit: the cell does not revoke the old holder's token at a takeover,
-  so a line printed with it before the takeover reaches the copy unscrubbed by
-  the new runner, which never held it (a cloud-api follow-up).
+  (`packages/host/AGENTS.md`, "Following the session again"). No file is written
+  into the sandbox on takeover (the sandbox already holds its session relay
+  token, and cloud-api rotates GitHub tokens transparently behind the relay). It
+  says no sandbox id (the cell has it).
 - **What it reads.** The follow's lines are read as a start script's: its
   `ready` (a new follower hears first where the session stands) exposes the
   port again and says `running` at the same address, with its headers, then
@@ -977,9 +939,8 @@ its sandbox and command are had differs (`followSandbox` where a start has
   did under the old lease never acts on the new one: an update goes only under
   the lease the book held as it was said (one waiting, or answered, once the
   book holds another is dropped, with a line, and its answer takes no end of
-  the new lease), a record copy's answer to a call made under the old lease
-  moves nothing of the new copy, and a fresh token heard under the old lease
-  is not written. And the sessions forget what the old path left
+  the new lease), and a record copy's answer to a call made under the old lease
+  moves nothing of the new copy. And the sessions forget what the old path left
   (`SandboxSessions.claimed`, before the new keeper first looks), so the new
   lease is never let go for the old path's end, and a stop that comes before
   the takeover begins is kept for it.
@@ -991,12 +952,10 @@ over HTTP on loopback, with only the machine's `PATH`, home and temporary
 folder of the test's environment (`MACHINE_VARIABLES`), its own temporary
 folder as `TMPDIR` and the test's stand-ins, so no key or setting of the
 developer's shell reaches it: the long poll with the pool's token (the cell
-refuses a call without it), a start claimed at the number it was offered,
-with a made-up model key and a made-up token in GitHub's stateless shape
-(`madeUpGitToken`) for
-`sprocket/catalog-portal`; the update naming the sandbox first, then `running`
-at `http://127.0.0.1:<port>`, where the stand-in host answers; the token in
-the local sandbox's `workspace/.consola/git-token`, moved into place whole;
+refuses a call without it), a start claimed at the number it was offered, with
+a made-up session relay (`madeUpRelayToken`) for `sprocket/catalog-portal`; the
+update naming the sandbox first, then `running` at `http://127.0.0.1:<port>`,
+where the stand-in host answers; no git token file written in the local sandbox;
 the stand-in's `--record` in the record's first batch; then SIGTERM: exit 0
 with no end said, no seal and no release, the session left for another runner
 (its sandbox on a root, `CONSOLA_TEST_SANDBOX_ROOT`, its host still answering
@@ -1016,11 +975,11 @@ SIGTERM leaves it and exits 0 at once. `runRunnerProcess` around a program
 whose stop never ends exits 1 past the grace, saying the runner did not stop in
 time. A line of about half a megabyte logged just before `process.exit`
 arrives whole. In every case every stderr line is the log's JSON, neither
-stderr nor any call the runner made holds the pool's token, the model key or
-the git token, and stdout is empty; the secret checks of its units read what
-was logged through `memoryLog`, the same pipeline. A claim the runner cannot
-read (a token past `GIT_TOKEN_MAX`) is claimed once and given up with
-`claim_unreadable` and `gitToken.token`, and nothing is started. It runs the
+stderr nor any call the runner made holds the pool's token or the session relay
+token, and stdout is empty; the secret checks of its units read what was logged
+through `memoryLog`, the same pipeline. A claim the runner cannot read (an
+invalid relay token) is claimed once and given up with `claim_unreadable` and
+`relay.token`, and nothing is started. It runs the
 real bin for each start failure, for a SIGTERM while it loads, and on E2B for
 the modules it loads ("It loads no agent code"). No test starts a CLI or an
 agent: a local sandbox runs the stand-in host, which ends by itself once idle
@@ -1028,8 +987,8 @@ for its `--idle-minutes`, as the real host does (its `record-done` with
 `--record`, then `exit`, then exit 0), so a sandbox whose runner went away
 leaves no process running for good.
 `testing/localProvider.test.ts` holds the local sandboxes' own rules: a
-sandbox's variables over the machine's few, and none of the runner's; `mv -f`
-and nothing else off the template; no variable written unless a test asks; ids
+sandbox's variables over the machine's few, and none of the runner's; nothing
+else off the template; no variable written unless a test asks; ids
 the protocol reads; a sandbox one provider made, attached by another on the
 same root, which runs commands in it; the host's `--follow-socket` and a
 socket path of 100 bytes refused; a released command that runs on, unheard and
@@ -1040,16 +999,14 @@ follow host; the finish script from another provider; and the stand-in host
 ending by itself once idle.
 `sandboxSessions.test.ts` drives the sessions over the fake provider, from
 claims, the update sender a stand-in that reads every call as the cell would
-(the sandbox's id said first; the git token's file written before the start
-script, by a command naming no token, and a fresh one written over it, the
-newest last; no token in any update, log line, variable or command line; a
-session let go read, renewed and stopped no more, its command let go of and
-its copy dropped; every session left as the runner stops, with no end, seal or
-stop, its command let go of, within the leave's bound, and a sandbox still
-being made stopped once made; a takeover attached by its id, renewed at once,
-its claim's token put over the old one before its follow (a fresher one
-instead, none with no repository, a failed write logged and the takeover going
-on), followed from the cell's point, `running` at the same address on the follow's
+(the sandbox's id said first; relay variables handed to the sandbox with no
+upstream keys or git-token file; no relay token or runner secret in any update,
+log line or command line; a session let go read, renewed and stopped no more,
+its command let go of and its copy dropped; every session left as the runner
+stops, with no end, seal or stop, its command let go of, within the leave's
+bound, and a sandbox still being made stopped once made; a takeover attached by
+its id, renewed at once, writing no files and scrubbing its relay token,
+followed from the cell's point, `running` at the same address on the follow's
 `ready` and logged as taken over, its next batch numbered the point's held, its
 end the follow's, and none of a sealed record copied; a takeover whose sandbox
 is gone, whose follow ends 127 or 1 before `ready`, that the cell stops before
@@ -1060,19 +1017,17 @@ session whose command's handle failed (ready or not, once its sandbox's id was
 said), stopping its sandbox only once the cell took its end, and nothing when
 another runner holds its lease; a session claimed again forgetting its old
 path's end, and keeping a stop asked before its takeover; a seal on its way
-kept as the runner leaves; a
-session
-not `settled` while its sandbox's stop, behind its end said, is still under
-way; a stop, an abandon or a token before the start began or while it runs; a
-session the work fails (`fail`), ready or before its start began, saying its
-failure in those words; a
-session's record lines reach its own copy alone, scrubbed, and its end seals it, over a
-stand-in of the cell's record calls that reads each as the cell would; a record
-line that is refused, not JSON or too long ends what the copy takes, its seal
-says `copy-fell-behind`, and a finishing stop waits no more for its
-`record-done`; the cell's stop and the lifetime cap ask a ready host to finish
-first, so its record seals whole, while a template with no finish script, or a
-host that does not finish within the grace, leaves it `unfinished`).
+kept as the runner leaves; a session not `settled` while its sandbox's stop,
+behind its end said, is still under way; a stop or an abandon before the start
+began or while it runs; a session the work fails (`fail`), ready or before its
+start began, saying its failure in those words; a session's record lines reach
+its own copy alone, scrubbed, and its end seals it, over a stand-in of the
+cell's record calls that reads each as the cell would; a record line that is
+refused, not JSON or too long ends what the copy takes, its seal says
+`copy-fell-behind`, and a finishing stop waits no more for its `record-done`;
+the cell's stop and the lifetime cap ask a ready host to finish first, so its
+record seals whole, while a template with no finish script, or a host that does
+not finish within the grace, leaves it `unfinished`).
 `core/recordCopies.test.ts` holds the copies' rules, against the protocol's own
 judge as the cell keeps it: the batches, the scrub and the chunks; one message
 at a time, an ack, a resend, the waits after a failure, the sixtieth send, a
@@ -1094,19 +1049,16 @@ session was claimed again with.
 claims, keepers, releases and update sender, a claim whose answer could not be
 read given up at once and the cell told why (again while it does not answer,
 until `lost`, or left to run out; once alone to a cell that does not know the
-call; never for a takeover's claim, left to run out), a renewal that could not be read logged
-once and renewed on, failing nothing while the git token held has time left or
-once a fresh one is read, and failing its session once, its lease still
-renewed, when that token is about to run out unheard, and the takeovers (one claimed
-and taken over, its key and token held first; one whose renewal is lost let go,
-never stopped or released; one that could not run released at once; one left
-as the runner stops forgotten with no call; one whose path here is not over
+call; never for a takeover's claim, left to run out), a renewal that could not
+be read logged once and renewed on, failing nothing, and the takeovers (one
+claimed and taken over, its relay token held first; one whose renewal is lost
+let go, never stopped or released; one that could not run released at once; one
+left as the runner stops forgotten with no call; one whose path here is not over
 not claimed; a late `lost` for the lease before leaving the one held now; no
 renewal of a session being left; a left session's lease forgotten only once its
 seal is answered; and, for a session lost and claimed again, its old path's end
 forgotten before its keeper looks, an update said under the old lease never sent
-under the new one, a late end of the old lease never taken as the new one's, and
-a fresh token heard under the old lease never written).
+under the new one, and a late end of the old lease never taken as the new one's).
 `@consola/cloud-session-e2e` runs the same runner against the built cloud app,
 end to end, its sandboxes running the real host, and the stand-in with
 `--record` for the case that reads a sealed record back from the app; and two
@@ -1142,9 +1094,10 @@ API's `RUNNER_SECRET`), `E2B_API_KEY` and `CONSOLA_SESSION_TEMPLATE`. It is neve
 links a worktree's to the main checkout's. `pnpm dev:cloud:all`
 (`tools/dev-cloud.mjs`, its runner's part `tools/dev-runner.mjs`) starts the
 runner once the API answers, only when that file exists and the API's `.env`
-sets `RUNNER_SECRET` and `CONNECTION_SECRETS_KEY` (which the pool opens each
-workspace's model key with); otherwise it says which is missing and starts
-none. A `RUNNER_WORKSPACE_ID` left in the API's `.env`, which the API refuses
+sets `RUNNER_SECRET`, `CONNECTION_SECRETS_KEY`, and the relay settings
+(`RELAY_SECRET`, `RELAY_URL`, `RELAY_INTERNAL_URL`); otherwise it says which is
+missing and starts none. A `RUNNER_WORKSPACE_ID` left in the API's `.env`,
+which the API refuses
 to start with, starts none either, with a line saying to remove it. A
 runner's `.env` still at `packages/host/.env`, where it lived while the runner
 was the host's, is read there, with a line saying to move it. Once it starts,

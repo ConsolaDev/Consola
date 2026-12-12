@@ -6,6 +6,7 @@ import { format } from 'node:util';
 import {
   conversationRecordHead,
   EMPTY_RECORD_COPY_POINT,
+  isRelayToken,
   pointAfter,
   readRecordAnswer,
   readRenewal,
@@ -38,6 +39,10 @@ import {
   postCloudSessionStop,
 } from './company/adapters/http/contract.js';
 import {
+  postRelaySessionResolve,
+  RELAY_SESSION_RESOLVE_PATH,
+} from './company/adapters/http/relayContract.js';
+import {
   RUNNER_BODY_MAX_BYTES,
   RUNNER_RECORD_BODY_MAX_BYTES,
   RUNNER_ROUTES,
@@ -55,7 +60,13 @@ import {
 } from './company/adapters/http/runnerContract.js';
 import { cloudSessions, poolRunners, runnerLeases } from './company/adapters/persistence/tables.js';
 import type { ROUTES } from './compose.js';
-import { POOL_RUNNER_SECRET, POOL_RUNNER_SECRET_PREVIOUS, startApi } from './testing/harness.js';
+import {
+  POOL_RELAY_SECRET,
+  POOL_RELAY_URL,
+  POOL_RUNNER_SECRET,
+  POOL_RUNNER_SECRET_PREVIOUS,
+  startApi,
+} from './testing/harness.js';
 import type { Harness, Member } from './testing/harness.js';
 import {
   MODEL_KEY,
@@ -73,8 +84,9 @@ import type { StandInGitHub } from './testing/standInGitHub.js';
 // by a `node:http` server on loopback (`GITHUB_API_URL`), so a claim mints a real session token
 // through the app's own GitHub adapter. Every answer is read with the contract's schema, and the
 // work, the claim, the renewal and a record's answers with the protocol's readers too, as the
-// runner reads them. Nothing any test logged, the app's closing included, holds a secret, and no
-// answer but a claim's or a renewal's holds the model key or a git token (`afterEach`).
+// runner reads them. Nothing any test logged, the app's closing included, holds a secret; NO
+// runner response EVER holds the model key or a git token, and ONLY a claim response holds a
+// session's relay token (`afterEach`).
 
 // Stand-ins, never real credentials.
 /** The pass key's JWK, made for this run: its private half (`d`) must never leave the app. */
@@ -114,21 +126,24 @@ let gitHub: StandInGitHub;
 /** The session tokens the stand-in minted, in order. */
 const sessionMints = () => gitHub.sessionMints();
 
+/** Every session relay token handed out by claims in this test, for leak checking. */
+let claimedRelayTokens: string[];
+
 /**
- * Every secret of a test: the pool's tokens, the model key, a host's credential, the pass key's
- * private half, each git token. */
+ * Every secret of a test: the pool's tokens, the relay secret, the model key, a host's credential,
+ * the pass key's private half, every git token, and every claimed session relay token.
+ */
 const secrets = () => [
   POOL_RUNNER_SECRET,
   POOL_RUNNER_SECRET_PREVIOUS,
+  POOL_RELAY_SECRET,
   MODEL_KEY,
   HOST_CREDENTIAL,
   TOKEN_PREFIX,
   PASS_KEY.d ?? '',
   ...gitHub.mints.map((mint) => mint.token),
+  ...claimedRelayTokens,
 ];
-
-/** What a runner of the pool is handed, in a claim's or a renewal's answer and nowhere else. */
-const handedToRunners = () => [MODEL_KEY, TOKEN_PREFIX, ...gitHub.mints.map((mint) => mint.token)];
 
 /**
  * Every line logged so far: through the app's logger (`harness.logged`), through `console`, and
@@ -144,21 +159,27 @@ function linesLogged(): string[] {
 }
 
 /**
- * No line logged holds a secret; no answer holds a pool's token or a host's credential, and none
- * but a claim's or a renewal's holds the model key or a git token. Each is named by the route
- * that answered it, so a failure says where.
+ * No line logged holds a secret; NO HTTP answer (not even `postRunnerClaim` or `postRunnerRenew`)
+ * holds a pool token, the relay secret, a host's credential, the model key, or a git token (except
+ * `postRelaySessionResolve`, which is the relay's own route); and a session's relay token appears
+ * ONLY in `postRunnerClaim`. Each leak is named by the route that answered it.
  */
 function expectNothingLeaked() {
   const held = secrets();
   expect(linesLogged().filter((line) => held.some((secret) => line.includes(secret)))).toEqual([]);
-  const neverAnswered = [POOL_RUNNER_SECRET, POOL_RUNNER_SECRET_PREVIOUS, HOST_CREDENTIAL];
-  const runnersAlone = handedToRunners();
+  const neverAnswered = [
+    POOL_RUNNER_SECRET,
+    POOL_RUNNER_SECRET_PREVIOUS,
+    POOL_RELAY_SECRET,
+    HOST_CREDENTIAL,
+  ];
+  const relayResolveAlone = [MODEL_KEY, TOKEN_PREFIX, ...gitHub.mints.map((mint) => mint.token)];
   const leaking = answered.filter(
     ({ route, text }) =>
       neverAnswered.some((secret) => text.includes(secret)) ||
-      (route !== postRunnerClaim &&
-        route !== postRunnerRenew &&
-        runnersAlone.some((secret) => text.includes(secret))),
+      (route !== postRelaySessionResolve &&
+        relayResolveAlone.some((secret) => text.includes(secret))) ||
+      (route !== postRunnerClaim && claimedRelayTokens.some((token) => text.includes(token))),
   );
   expect(leaking.map(({ route }) => `${route.method} ${route.path}`)).toEqual([]);
 }
@@ -193,6 +214,7 @@ let harness: Harness;
 
 beforeEach(async () => {
   answered = [];
+  claimedRelayTokens = [];
   logged = [];
   servers = [];
   for (const level of ['error', 'warn', 'log', 'info', 'debug', 'trace'] as const) {
@@ -327,6 +349,9 @@ function claimOf(answer: Answer, sessionId: string): SessionClaim {
   expect(answer.headers.get('cache-control')).toBe('no-store');
   const read = readSessionClaim(answer.body, sessionId);
   if (!read.ok) throw new Error(read.reason);
+  if (!claimedRelayTokens.includes(read.value.relay.token)) {
+    claimedRelayTokens.push(read.value.relay.token);
+  }
   return read.value;
 }
 
@@ -703,7 +728,7 @@ describe('the pool end to end over HTTP', () => {
     expect(secondWork).toEqual({ kind: 'start', sessionId: second.id, lease: 0, takeover: false });
   });
 
-  it('3. a claim hands the runner the start, the model key and a token, and the same claim again gets the same lease', async () => {
+  it('3. a claim hands the runner the start and relay coordinates (never modelKey or gitToken), warms git cache, and retry returns the same lease and relay token', async () => {
     const owner = await workspaceReady();
     const a = runner('runner-a');
     const polling = a.poll();
@@ -719,9 +744,8 @@ describe('the pool end to end over HTTP', () => {
     const claimedAt = Math.floor(Date.now() / 1000);
     const claim = claimOf(await a.claim(id, 0), id);
     const [token] = sessionMints();
-    // In GitHub's stateless shape, past the 255 characters the protocol once capped a token at:
-    // the runner's own reader (`claimOf` reads the answer with `readSessionClaim`) takes it.
     expect(token?.token.length).toBeGreaterThan(500);
+    expect(isRelayToken(claim.relay.token)).toBe(true);
     expect(claim).toEqual({
       lease: 1,
       leaseExpiresAt: expect.any(Number),
@@ -733,22 +757,38 @@ describe('the pool end to end over HTTP', () => {
         harness: 'claude',
         passPublicKeyPem: expect.stringContaining('BEGIN PUBLIC KEY'),
       },
-      modelKey: MODEL_KEY,
-      gitToken: { token: token?.token, expiresAt: expect.any(Number) },
+      relay: { url: POOL_RELAY_URL, token: claim.relay.token },
       takeover: null,
     });
     const { runner: settings } = harness.config;
     if (!settings) throw new Error('the harness runs the pool');
     expect(claim.leaseExpiresAt - claimedAt).toBeGreaterThanOrEqual(settings.pool.leaseSeconds - 1);
-    // The token is for the one repository, with workflows, which the installation accepted.
+    // The warmed git token was minted for the one repository, with workflows.
     expect(token).toMatchObject({
       repositoryIds: [REPOSITORY.id],
       permissions: { contents: 'write', pull_requests: 'write', workflows: 'write' },
     });
 
+    // The relay resolves both model and git using the claimed relay token; git hits the warmed
+    // cache with ZERO extra GitHub mints.
+    const resolveGit = await harness.app.request(RELAY_SESSION_RESOLVE_PATH, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${POOL_RELAY_SECRET}`,
+      },
+      body: JSON.stringify({ token: claim.relay.token, target: 'git' }),
+    });
+    expect(resolveGit.status).toBe(200);
+    expect(await answerOf(postRelaySessionResolve, resolveGit)).toMatchObject({
+      target: 'git',
+      sessionId: id,
+      token: token?.token,
+    });
+    expect(sessionMints()).toHaveLength(1);
+
     // The answer lost on the wire: the runner claims again with the number it was offered, and
-    // gets the same lease with the same credentials, the same token among them: GitHub is asked
-    // for none again, so no token minted for a lost answer is left live.
+    // gets the exact same lease and relay token with zero extra GitHub mints.
     const again = claimOf(await a.claim(id, 0), id);
     expect(again).toEqual(claim);
     expect(sessionMints()).toHaveLength(1);
@@ -760,7 +800,7 @@ describe('the pool end to end over HTTP', () => {
     });
     expect(await leaseRow(id)).toMatchObject({ number: 1, runnerId: 'runner-a' });
 
-    // A renewal holds the lease on; the token has an hour left, so none is due.
+    // A renewal holds the lease on and carries only `{ leaseExpiresAt, stop }`.
     expect(renewalOf(await a.renew(id, 1))).toEqual({
       leaseExpiresAt: expect.any(Number),
       stop: false,
@@ -1004,8 +1044,7 @@ describe('the pool end to end over HTTP', () => {
     const takeover = claimOf(await b.claim(id, 2), id);
     expect(takeover).toMatchObject({
       lease: 3,
-      modelKey: MODEL_KEY,
-      gitToken: { token: expect.stringContaining(`${TOKEN_PREFIX}_session_`) },
+      relay: claim.relay,
       takeover: {
         sandboxId: 'sbx-sprocket-7',
         startedAt: session.createdAt,
@@ -1016,7 +1055,7 @@ describe('the pool end to end over HTTP', () => {
 
     // A takeover's claim is never given up: its session ran before it, and `claim_unreadable`
     // says nothing ran. Refused, and nothing changes: its lease runs out instead.
-    expect(await b.giveUp(id, 2, 'gitToken.token')).toMatchObject({
+    expect(await b.giveUp(id, 2, 'relay.token')).toMatchObject({
       status: 400,
       body: { error: 'invalid_request' },
     });
@@ -1035,15 +1074,15 @@ describe('the pool end to end over HTTP', () => {
     });
   });
 
-  it('8. the model key and every token reach a claim and a renewal alone: no log line, other answer or stored row holds one', async () => {
-    // A token that runs out within a quarter hour, so the first renewal brings a fresh one.
+  it('8. modelKey and git tokens appear in ZERO runner responses, relayToken only in postRunnerClaim, and no log or DB row holds a secret', async () => {
+    // Even with a short-lived git token, renewals never mint or carry git tokens.
     gitHub.tokenLifetimeSeconds = 10 * 60;
     const { owner, id, claim } = await claimedBy('runner-a');
     const a = runner('runner-a');
     const { lease } = claim;
     const renewal = renewalOf(await a.renew(id, lease));
-    expect(renewal.gitToken?.token).toBe(sessionMints().at(-1)?.token);
-    expect(renewal.gitToken?.token).not.toBe(claim.gitToken?.token);
+    expect(renewal).toEqual({ leaseExpiresAt: expect.any(Number), stop: false });
+    expect(sessionMints()).toHaveLength(1);
 
     // The session runs, is read by its person, copies its record out and ends.
     await a.update(
@@ -1059,14 +1098,14 @@ describe('the pool end to end over HTTP', () => {
     });
     await answerOf(postCloudSessionPass, passed);
     recordAnswerOf(await a.batch(lease, batchOf(id, 0, [{ n: 0 }])), id);
-    // A call the protocol refuses, carrying the key and a token: logged by its reason alone.
+    // A call the protocol refuses, carrying raw credentials and the relay token: logged by reason alone.
     const refused = await asRunner(postRunnerUpdate, sessionPath(id, 'update'), {
       body: {
         runnerId: 'runner-a',
         lease,
         update: { type: 'session.update', sessionId: id },
         modelKey: MODEL_KEY,
-        gitToken: claim.gitToken?.token,
+        relayToken: claim.relay.token,
       },
     });
     expect([refused.status, refused.body]).toEqual([400, { error: 'invalid_request' }]);
@@ -1081,21 +1120,26 @@ describe('the pool end to end over HTTP', () => {
     await answerOf(getCloudSessionRecord, read);
     expect(await a.release(id, lease)).toMatchObject({ status: 204 });
 
-    // The search finds them where they belong, and nowhere else.
+    // MODEL_KEY and git tokens appear in ZERO answers (not even postRunnerClaim or postRunnerRenew).
+    expect(answered.filter(({ text }) => text.includes(MODEL_KEY))).toEqual([]);
+    expect(answered.filter(({ text }) => text.includes(TOKEN_PREFIX))).toEqual([]);
+    // The session relay token appears ONLY in postRunnerClaim.
     expect(
-      answered.filter(({ text }) => text.includes(MODEL_KEY)).map(({ route }) => route),
+      answered.filter(({ text }) => text.includes(claim.relay.token)).map(({ route }) => route),
     ).toEqual([postRunnerClaim]);
-    expect(
-      answered.filter(({ text }) => text.includes(TOKEN_PREFIX)).map(({ route }) => route),
-    ).toEqual([postRunnerClaim, postRunnerRenew]);
     expectNothingLeaked();
 
-    // No row of any table holds one: not the session, its lease, its record or a mint's record.
+    // No row of any table holds a raw secret: not the session, its lease, relay_token, its record
+    // or a mint's record.
     const held = [
-      ...handedToRunners(),
+      MODEL_KEY,
+      TOKEN_PREFIX,
+      ...gitHub.mints.map((mint) => mint.token),
+      claim.relay.token,
       HOST_CREDENTIAL,
       POOL_RUNNER_SECRET,
       POOL_RUNNER_SECRET_PREVIOUS,
+      POOL_RELAY_SECRET,
     ];
     const tables = await rowsOf<{ name: string }>(
       sql`select table_name as name from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'`,
@@ -1104,6 +1148,7 @@ describe('the pool end to end over HTTP', () => {
       expect.arrayContaining([
         'cloud_session',
         'runner_lease',
+        'relay_token',
         'conversation_record',
         'conversation_record_batch',
         'github_token_mint',
@@ -1173,13 +1218,13 @@ describe('a claim its runner could not read', () => {
     expect(await sessionAs(owner, id)).toMatchObject({ status: 'starting', errorCode: null });
 
     // A value where a field's path goes is refused unread, and never logged.
-    const token = claim.gitToken?.token ?? '';
+    const token = `${claim.relay.token} bad`;
     const refused = await a.giveUp(id, 0, token);
     expect([refused.status, refused.body]).toEqual([400, { error: 'invalid_request' }]);
-    expect(fresh.text()).not.toContain(token);
+    expect(fresh.text()).not.toContain(claim.relay.token);
 
     // The runner gives up the claim it made at 0, naming the field its reader refused.
-    const answer = await a.giveUp(id, 0, 'gitToken.token');
+    const answer = await a.giveUp(id, 0, 'relay.token');
     expect(answer.status).toBe(204);
     expect(answer.headers.get('cache-control')).toBe('no-store');
     expect(await sessionAs(owner, id)).toMatchObject({
@@ -1188,7 +1233,7 @@ describe('a claim its runner could not read', () => {
       errorCode: 'claim_unreadable',
     });
     expect(await leaseRow(id)).toBeUndefined();
-    expect(fresh.said().filter((line) => line.includes('`gitToken.token`'))).toHaveLength(1);
+    expect(fresh.said().filter((line) => line.includes('`relay.token`'))).toHaveLength(1);
     // Its claim made again finds the session ended.
     expect(await a.claim(id, 0)).toMatchObject({ status: 410, body: { error: 'session_ended' } });
   });

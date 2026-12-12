@@ -16,9 +16,12 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { createServer } from 'node:http';
+import type { Server } from 'node:http';
 import { createRequire, isBuiltin } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import type * as Cause from 'effect/Cause';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
@@ -70,9 +73,17 @@ const folder = (prefix: string): string => {
 /** Hosts still running when a test ends are killed. */
 const running = new Set<ChildProcess>();
 
-afterEach(() => {
+/** Loopback stub servers a test started, closed after it. */
+const servers = new Set<Server>();
+
+afterEach(async () => {
   for (const child of running) child.kill('SIGKILL');
   running.clear();
+  for (const server of servers) {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+  servers.clear();
   for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -644,10 +655,11 @@ describe('the consola-session template', () => {
 describe('consola-session-start', () => {
   const SESSION_ID = 'session-sprocket-7';
   const REPOSITORY = 'sprocket/catalog-portal';
-  /** Not a real token; its `/` and `+` make its URL-encoded form differ from it. */
-  const GIT_TOKEN = 'ghs_Sprocket/Token+0123456789';
-  const ANTHROPIC_KEY = 'sk-ant-sprocket-session-0123456789';
-  const OPENAI_KEY = 'sk-openai-sprocket-session-0123456789';
+  const RELAY_URL = 'https://relay.sprocket.test';
+  /** 64-char base64url relay token as issued by the cloud API. */
+  const RELAY_TOKEN = 'aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW3xY5zA7bC9dE1fG3hI5jK7lM9nO1pQ-_';
+  /** Token with `/` and `+` so its URL-encoded form differs from its raw form. */
+  const ENCODABLE_RELAY_TOKEN = 'consola_Sprocket/Relay+0123456789';
   const PASS_PUBLIC_KEY = generateKeyPairSync('ed25519')
     .publicKey.export({ type: 'spki', format: 'pem' })
     .toString();
@@ -669,13 +681,16 @@ describe('consola-session-start', () => {
 
   /**
    * A machine for the script: a folder of stand-ins first on the PATH (each recording its
-   * arguments, one per line, to `<name>.args`), and the workspace the script clones into.
+   * arguments, one per line, to `<name>.args`), a dedicated HOME, and the workspace the script
+   * clones into.
    */
   const scriptMachine = () => {
     const root = folder('consola-session-start-');
     const bin = join(root, 'bin');
+    const home = join(root, 'home');
     const workspace = join(root, 'workspace');
     mkdirSync(bin);
+    mkdirSync(home);
     mkdirSync(workspace);
     const record = (name: string) =>
       `for arg in "$@"; do printf '%s\\n' "$arg"; done > '${join(root, `${name}.args`)}'`;
@@ -683,32 +698,78 @@ describe('consola-session-start', () => {
       const file = join(root, `${name}.args`);
       return existsSync(file) ? readFileSync(file, 'utf8').split('\n').slice(0, -1) : null;
     };
-    return { root, bin, workspace, record, argsOf };
+    return { root, bin, home, workspace, record, argsOf };
   };
 
-  /** Runs the script with `sh`, with a sandbox's variables (and `env` over them). */
-  const runScript = (
+  const scriptEnv = (
     scripted: ReturnType<typeof scriptMachine>,
     env: Readonly<Record<string, string | undefined>> = {},
-  ) => {
-    const variables: Record<string, string> = {
-      HOME: machine.home(),
+  ): NodeJS.ProcessEnv => {
+    const variables: NodeJS.ProcessEnv = {
+      HOME: scripted.home,
       PATH: `${scripted.bin}:${process.env.PATH ?? ''}`,
+      GIT_CONFIG_NOSYSTEM: '1',
       CONSOLA_WORKSPACE: scripted.workspace,
       CONSOLA_SESSION_ID: SESSION_ID,
       CONSOLA_HARNESS: 'claude',
       CONSOLA_REPOSITORY: REPOSITORY,
       CONSOLA_PASS_PUBLIC_KEY: PASS_PUBLIC_KEY,
       CONSOLA_SESSION_IDLE_MINUTES: '10',
-      GIT_TOKEN,
-      ANTHROPIC_API_KEY: ANTHROPIC_KEY,
+      CONSOLA_RELAY_URL: RELAY_URL,
+      CONSOLA_RELAY_TOKEN: RELAY_TOKEN,
+      ANTHROPIC_BASE_URL: `${RELAY_URL}/model/claude`,
+      ANTHROPIC_AUTH_TOKEN: RELAY_TOKEN,
     };
     for (const [name, value] of Object.entries(env)) {
       if (value === undefined) delete variables[name];
       else variables[name] = value;
     }
-    return spawnSync('/bin/sh', [START_SCRIPT], { encoding: 'utf8', env: variables });
+    return variables;
   };
+
+  /** Runs the script with `sh`, with a sandbox's variables (and `env` over them). */
+  const runScript = (
+    scripted: ReturnType<typeof scriptMachine>,
+    env: Readonly<Record<string, string | undefined>> = {},
+  ) => spawnSync('/bin/sh', [START_SCRIPT], { encoding: 'utf8', env: scriptEnv(scripted, env) });
+
+  type ScriptResult = {
+    readonly status: number | null;
+    readonly stdout: string;
+    readonly stderr: string;
+    readonly pid: number | undefined;
+  };
+
+  /** Runs the script asynchronously so an in-process loopback HTTP relay stub can answer git. */
+  const runScriptAsync = (
+    scripted: ReturnType<typeof scriptMachine>,
+    env: Readonly<Record<string, string | undefined>> = {},
+  ): Promise<ScriptResult> =>
+    new Promise((resolve, reject) => {
+      const child = spawn('/bin/sh', [START_SCRIPT], {
+        env: scriptEnv(scripted, env),
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      running.add(child);
+      let stdout = '';
+      let stderr = '';
+      child.stdout?.setEncoding('utf8');
+      child.stdout?.on('data', (chunk: string) => {
+        stdout += chunk;
+      });
+      child.stderr?.setEncoding('utf8');
+      child.stderr?.on('data', (chunk: string) => {
+        stderr += chunk;
+      });
+      child.on('error', (error) => {
+        running.delete(child);
+        reject(error);
+      });
+      child.on('exit', (code) => {
+        running.delete(child);
+        resolve({ status: code, stdout, stderr, pid: child.pid });
+      });
+    });
 
   /** A git that clones as git would (an empty repository at the target) and is git otherwise. */
   const writeCloningGit = (scripted: ReturnType<typeof scriptMachine>) =>
@@ -726,6 +787,16 @@ describe('consola-session-start', () => {
   /** A node that records how it was started, standing in for the host. */
   const writeRecordingNode = (scripted: ReturnType<typeof scriptMachine>) =>
     writeScript(scripted.bin, 'node', [scripted.record('node'), 'exit 0']);
+
+  /** A node that delegates `-e` (for `say_failed`) to the real node and records host execs. */
+  const writeRelayNode = (scripted: ReturnType<typeof scriptMachine>) =>
+    writeScript(scripted.bin, 'node', [
+      'if [ "$1" = -e ]; then',
+      `  exec '${process.execPath}' "$@"`,
+      'fi',
+      scripted.record('node'),
+      'exit 0',
+    ]);
 
   const hostArgs = (scripted: ReturnType<typeof scriptMachine>, harness: string) => [
     '/opt/consola/consola-host.mjs',
@@ -749,22 +820,365 @@ describe('consola-session-start', () => {
   ];
 
   const gitConfig = (repo: string, key: string): string =>
-    spawnSync(realGit(), ['-C', repo, 'config', '--get', key], { encoding: 'utf8' }).stdout.trim();
+    spawnSync(realGit(), ['-C', repo, 'config', '--local', '--get', key], {
+      encoding: 'utf8',
+    }).stdout.trim();
+
+  const PULL_REF = 'refs/pull/12/head';
+
+  /**
+   * A repository standing in for GitHub's, beside the workspace: `main`, and a pull request's
+   * commit that only `refs/pull/12/head` names (so a clone does not have it).
+   */
+  const originWithPullRequest = (scripted: ReturnType<typeof scriptMachine>) => {
+    const origin = join(scripted.root, 'origin');
+    mkdirSync(origin);
+    const git = (...args: string[]) =>
+      spawnSync(
+        realGit(),
+        ['-c', 'user.name=Sprocket', '-c', 'user.email=sprocket@example.invalid', ...args],
+        {
+          cwd: origin,
+          encoding: 'utf8',
+          env: { PATH: '/usr/bin:/bin', HOME: machine.home(), GIT_CONFIG_NOSYSTEM: '1' },
+        },
+      );
+    git('init', '-q', '-b', 'main');
+    git('config', 'uploadpack.allowAnySHA1InWant', 'true');
+    git('commit', '-q', '--allow-empty', '-m', 'main');
+    const mainSha = git('rev-parse', 'HEAD').stdout.trim();
+    git('checkout', '-q', '-b', 'pull-request');
+    git('commit', '-q', '--allow-empty', '-m', 'the pull request');
+    const sha = git('rev-parse', 'HEAD').stdout.trim();
+    git('update-ref', PULL_REF, sha);
+    git('checkout', '-q', 'main');
+    git('branch', '-q', '-D', 'pull-request');
+    return { origin, mainSha, sha };
+  };
+
+  type GitRelayRequest = {
+    readonly method: string;
+    readonly url: string;
+    readonly authorization: string | undefined;
+  };
+
+  /**
+   * A local loopback HTTP Smart Git server standing in for Consola's relay at `/git/<repo>.git/...`,
+   * backed by real `git upload-pack --stateless-rpc` against `origin` and requiring
+   * `Authorization: Bearer <expectedToken>`.
+   */
+  const startGitRelayStub = async (
+    origin: string,
+    expectedRepository: string,
+    expectedToken: string,
+  ): Promise<{
+    readonly relayUrl: string;
+    readonly requests: readonly GitRelayRequest[];
+  }> => {
+    const requests: GitRelayRequest[] = [];
+    const prefix = `/git/${expectedRepository}.git/`;
+    const server = createServer((req, res) => {
+      const method = req.method ?? 'GET';
+      const url = req.url ?? '/';
+      const authorization = req.headers.authorization;
+      requests.push({ method, url, authorization });
+
+      if (authorization !== `Bearer ${expectedToken}`) {
+        res.writeHead(401, { 'content-type': 'text/plain' });
+        res.end('unauthorized');
+        return;
+      }
+
+      const parsed = new URL(url, 'http://127.0.0.1');
+      const gitProtocol = req.headers['git-protocol'];
+      const gitEnv: NodeJS.ProcessEnv = {
+        PATH: '/usr/bin:/bin',
+        HOME: machine.home(),
+        GIT_CONFIG_NOSYSTEM: '1',
+      };
+      if (typeof gitProtocol === 'string' && gitProtocol !== '') {
+        gitEnv.GIT_PROTOCOL = gitProtocol;
+      }
+
+      if (
+        method === 'GET' &&
+        parsed.pathname === `${prefix}info/refs` &&
+        parsed.searchParams.get('service') === 'git-upload-pack'
+      ) {
+        const advertised = spawnSync(
+          realGit(),
+          ['upload-pack', '--stateless-rpc', '--advertise-refs', origin],
+          { env: gitEnv },
+        );
+        if (advertised.status !== 0) {
+          res.writeHead(500, { 'content-type': 'text/plain' });
+          res.end(advertised.stderr.toString('utf8'));
+          return;
+        }
+        res.writeHead(200, {
+          'content-type': 'application/x-git-upload-pack-advertisement',
+          'cache-control': 'no-cache',
+        });
+        res.end(
+          Buffer.concat([Buffer.from('001e# service=git-upload-pack\n0000'), advertised.stdout]),
+        );
+        return;
+      }
+
+      if (method === 'POST' && parsed.pathname === `${prefix}git-upload-pack`) {
+        const chunks: Buffer[] = [];
+        req.on('data', (chunk: Buffer) => chunks.push(chunk));
+        req.on('end', () => {
+          const raw = Buffer.concat(chunks);
+          const body = req.headers['content-encoding'] === 'gzip' ? gunzipSync(raw) : raw;
+          const packed = spawnSync(realGit(), ['upload-pack', '--stateless-rpc', origin], {
+            env: gitEnv,
+            input: body,
+          });
+          if (packed.status !== 0) {
+            res.writeHead(500, { 'content-type': 'text/plain' });
+            res.end(packed.stderr.toString('utf8'));
+            return;
+          }
+          res.writeHead(200, {
+            'content-type': 'application/x-git-upload-pack-result',
+            'cache-control': 'no-cache',
+          });
+          res.end(packed.stdout);
+        });
+        return;
+      }
+
+      res.writeHead(404, { 'content-type': 'text/plain' });
+      res.end(`unexpected route: ${method} ${url}`);
+    });
+
+    servers.add(server);
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', () => resolve());
+    });
+    const address = server.address();
+    if (address === null || typeof address === 'string') {
+      throw new Error('git relay stub failed to bind a TCP port');
+    }
+    return {
+      relayUrl: `http://127.0.0.1:${address.port}`,
+      requests,
+    };
+  };
+
+  /** The agent run's file, where the runner writes it (under the test's workspace). */
+  const writeAgentRunFile = (scripted: ReturnType<typeof scriptMachine>): string => {
+    mkdirSync(join(scripted.workspace, '.consola'), { recursive: true });
+    const file = join(scripted.workspace, '.consola', 'agent-run.json');
+    writeFileSync(file, '{}\n');
+    return file;
+  };
+
+  it('contains no legacy raw-key or token-file code', () => {
+    const startScript = readFileSync(START_SCRIPT, 'utf8');
+    const ghWrapper = readFileSync(GH_WRAPPER, 'utf8');
+    for (const legacy of [
+      'GIT_TOKEN',
+      'CONSOLA_GIT_TOKEN_FILE',
+      'CONSOLA_GH_TOKEN_FILE',
+      'credential.https://github.com.helper',
+      'OPENAI_API_KEY',
+      'ANTHROPIC_API_KEY',
+      'codex login',
+    ]) {
+      expect(startScript, legacy).not.toContain(legacy);
+      expect(ghWrapper, legacy).not.toContain(legacy);
+    }
+  });
+
+  it.each([
+    'CONSOLA_SESSION_ID',
+    'CONSOLA_HARNESS',
+    'CONSOLA_PASS_PUBLIC_KEY',
+    'CONSOLA_RELAY_URL',
+    'CONSOLA_RELAY_TOKEN',
+  ])(
+    'fails clearly on stderr and runs nothing when required variable %s is missing or empty',
+    (missing) => {
+      for (const value of [undefined, '']) {
+        const scripted = scriptMachine();
+        writeCloningGit(scripted);
+        writeRecordingNode(scripted);
+
+        const ran = runScript(scripted, { [missing]: value });
+        expect(ran.status).toBe(1);
+        expect(ran.stdout).toBe('');
+        expect(ran.stderr).toContain(`consola-session-start: ${missing} is not set.`);
+        expect(scripted.argsOf('git')).toBeNull();
+        expect(scripted.argsOf('node')).toBeNull();
+      }
+    },
+    TEST_TIMEOUT_MS,
+  );
 
   it(
-    'on a failed clone prints one clone-failed line without the token, and exits 1',
+    'refuses malformed CONSOLA_RELAY_URL and CONSOLA_RELAY_TOKEN values without leaking the token',
+    () => {
+      for (const badUrl of [
+        'ftp://relay.sprocket.test',
+        'relay.sprocket.test',
+        'https://',
+        'http:///',
+        'https://relay.sprocket.test evil',
+        'https://relay.sprocket.test\n[core]',
+        'https://relay.sprocket.test\r',
+        'https://relay.sprocket.test"evil',
+        "https://relay.sprocket.test'evil",
+        String.raw`https://relay.sprocket.test\evil`,
+        'https://relay.sprocket.test[evil',
+        'https://relay.sprocket.test]evil',
+        'https://relay.sprocket.test#frag',
+        'https://relay.sprocket.test;semi',
+      ]) {
+        const scripted = scriptMachine();
+        writeCloningGit(scripted);
+        writeRecordingNode(scripted);
+        const ran = runScript(scripted, { CONSOLA_RELAY_URL: badUrl });
+        expect(ran.status, JSON.stringify(badUrl)).toBe(1);
+        expect(ran.stdout).toBe('');
+        expect(ran.stderr).toMatch(/consola-session-start: CONSOLA_RELAY_URL /);
+        expect(scripted.argsOf('git')).toBeNull();
+        expect(scripted.argsOf('node')).toBeNull();
+      }
+
+      for (const badToken of [
+        'token with space',
+        'token\n[core]',
+        'token\r',
+        'token\tvalue',
+        'token"quote',
+        "token'quote",
+        String.raw`token\slash`,
+        'token[bracket',
+        'token]bracket',
+        'token#hash',
+        'token;semi',
+        'token\x01ctrl',
+      ]) {
+        const scripted = scriptMachine();
+        writeCloningGit(scripted);
+        writeRecordingNode(scripted);
+        const ran = runScript(scripted, { CONSOLA_RELAY_TOKEN: badToken });
+        expect(ran.status, JSON.stringify(badToken)).toBe(1);
+        expect(ran.stdout).toBe('');
+        expect(ran.stderr).toContain('CONSOLA_RELAY_TOKEN contains invalid characters.');
+        expect(ran.stderr).not.toContain(badToken);
+        expect(scripted.argsOf('git')).toBeNull();
+        expect(scripted.argsOf('node')).toBeNull();
+      }
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it.each(['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN'])(
+    'for a Claude session, requires %s and never requires ANTHROPIC_API_KEY',
+    (missing) => {
+      const scripted = scriptMachine();
+      writeCloningGit(scripted);
+      writeRecordingNode(scripted);
+
+      const ran = runScript(scripted, {
+        CONSOLA_HARNESS: 'claude',
+        [missing]: undefined,
+      });
+      expect(ran.status).toBe(1);
+      expect(ran.stdout).toBe('');
+      expect(ran.stderr).toContain(`consola-session-start: ${missing} is not set.`);
+      expect(scripted.argsOf('git')).toBeNull();
+      expect(scripted.argsOf('node')).toBeNull();
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'clones through the relay via ~/.gitconfig (0600), keeps $repo/.git/config token-free, writes the key and runs the host',
+    async () => {
+      const scripted = scriptMachine();
+      const { origin, mainSha } = originWithPullRequest(scripted);
+      const { relayUrl, requests } = await startGitRelayStub(origin, REPOSITORY, RELAY_TOKEN);
+      writeRecordingNode(scripted);
+      writeScript(scripted.bin, 'codex', [scripted.record('codex'), 'exit 0']);
+
+      const ran = await runScriptAsync(scripted, {
+        CONSOLA_RELAY_URL: `${relayUrl}/`,
+        ANTHROPIC_BASE_URL: `${relayUrl}/model/claude`,
+        CONSOLA_SESSION_IDLE_MINUTES: undefined,
+      });
+      expect(ran.status, ran.stderr).toBe(0);
+      expect(ran.stdout).toBe('');
+      expect(scripted.argsOf('node')).toEqual(hostArgs(scripted, 'claude'));
+      expect(readFileSync(join(scripted.workspace, '.consola', 'host.pid'), 'utf8')).toBe(
+        `${ran.pid}\n`,
+      );
+      // A Claude session writes no Codex config and never invokes codex.
+      expect(scripted.argsOf('codex')).toBeNull();
+      expect(existsSync(join(scripted.home, '.codex'))).toBe(false);
+      expect(
+        readFileSync(join(scripted.workspace, '.consola', 'pass-public-key.pem'), 'utf8'),
+      ).toBe(`${PASS_PUBLIC_KEY.trimEnd()}\n`);
+
+      // Real git cloned through the loopback relay stub with the bearer token.
+      expect(requests.length).toBeGreaterThanOrEqual(2);
+      expect(requests.some((r) => r.method === 'GET' && r.url.includes('/info/refs'))).toBe(true);
+      expect(requests.some((r) => r.method === 'POST' && r.url.endsWith('/git-upload-pack'))).toBe(
+        true,
+      );
+      for (const req of requests) {
+        expect(req.url.startsWith(`/git/${REPOSITORY}.git/`), req.url).toBe(true);
+        expect(req.authorization).toBe(`Bearer ${RELAY_TOKEN}`);
+      }
+
+      const gitconfigPath = join(scripted.home, '.gitconfig');
+      expect(statSync(gitconfigPath).mode & 0o777).toBe(0o600);
+      expect(readFileSync(gitconfigPath, 'utf8')).toBe(
+        [
+          `[url "${relayUrl}/git/"]`,
+          '    insteadOf = https://github.com/',
+          '    insteadOf = http://github.com/',
+          '    insteadOf = git@github.com:',
+          `[http "${relayUrl}/git/"]`,
+          `    extraHeader = Authorization: Bearer ${RELAY_TOKEN}`,
+          '',
+        ].join('\n'),
+      );
+
+      const repo = join(scripted.workspace, 'repo');
+      expect(
+        spawnSync(realGit(), ['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim(),
+      ).toBe(mainSha);
+      expect(gitConfig(repo, 'user.name')).toBe('Consola session');
+      expect(gitConfig(repo, 'user.email')).toBe('session@consola.invalid');
+      const repoConfig = readFileSync(join(repo, '.git', 'config'), 'utf8');
+      expect(repoConfig).not.toContain(RELAY_TOKEN);
+      expect(repoConfig).not.toContain('extraHeader');
+      expect(repoConfig).not.toContain('credential');
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'on a failed clone prints one clone-failed line without CONSOLA_RELAY_TOKEN (raw or URL-encoded), and exits 1',
     () => {
       const scripted = scriptMachine();
-      // git puts a URL with credentials in its error text: the script takes the token out.
       writeScript(scripted.bin, 'git', [
         scripted.record('git'),
-        `echo "fatal: unable to access 'https://x-access-token:${GIT_TOKEN}@github.com/${REPOSITORY}.git/': The requested URL returned error: 403" >&2`,
-        `echo "remote: invalid credentials ${encodeURIComponent(GIT_TOKEN)}" >&2`,
+        `echo "fatal: unable to access '${RELAY_URL}/git/${REPOSITORY}.git/': header Bearer ${ENCODABLE_RELAY_TOKEN} returned 403" >&2`,
+        `echo "remote: invalid credentials ${encodeURIComponent(ENCODABLE_RELAY_TOKEN)}" >&2`,
         'exit 128',
       ]);
       symlinkSync(process.execPath, join(scripted.bin, 'node'));
 
-      const ran = runScript(scripted);
+      const ran = runScript(scripted, {
+        CONSOLA_RELAY_TOKEN: ENCODABLE_RELAY_TOKEN,
+        ANTHROPIC_AUTH_TOKEN: ENCODABLE_RELAY_TOKEN,
+      });
       expect(ran.status, ran.stderr).toBe(1);
       const lines = ran.stdout.split('\n').filter((line) => line !== '');
       expect(lines).toHaveLength(1);
@@ -772,151 +1186,21 @@ describe('consola-session-start', () => {
       expect(read).toEqual({ kind: 'clone-failed', message: expect.any(String) });
       const message = read.kind === 'clone-failed' ? read.message : '';
       expect(message).toContain(REPOSITORY);
-      expect(message).toContain('The requested URL returned error: 403');
+      expect(message).toContain('403');
       expect(message).toContain(REDACTED);
       for (const output of [ran.stdout, ran.stderr]) {
-        expect(output).not.toContain(GIT_TOKEN);
-        expect(output).not.toContain(encodeURIComponent(GIT_TOKEN));
+        expect(output).not.toContain(ENCODABLE_RELAY_TOKEN);
+        expect(output).not.toContain(encodeURIComponent(ENCODABLE_RELAY_TOKEN));
       }
       // The token was never on git's command line, and the address is the whole URL.
       const gitArgs = scripted.argsOf('git') ?? [];
-      expect(gitArgs.join('\n')).not.toContain(GIT_TOKEN);
+      expect(gitArgs.join('\n')).not.toContain(ENCODABLE_RELAY_TOKEN);
       expect(gitArgs.slice(-2)).toEqual([
         `https://github.com/${REPOSITORY}.git`,
         join(scripted.workspace, 'repo'),
       ]);
       // Nothing ran after the clone.
       expect(existsSync(join(scripted.workspace, '.consola'))).toBe(false);
-    },
-    TEST_TIMEOUT_MS,
-  );
-
-  it(
-    'clones with a credential helper the repository keeps, writes the key, then runs the host',
-    () => {
-      const scripted = scriptMachine();
-      writeCloningGit(scripted);
-      writeRecordingNode(scripted);
-      writeScript(scripted.bin, 'codex', [scripted.record('codex'), 'exit 0']);
-
-      const ran = runScript(scripted, { CONSOLA_SESSION_IDLE_MINUTES: undefined });
-      expect(ran.status, ran.stderr).toBe(0);
-      // Stdout is the host's; the script says nothing there.
-      expect(ran.stdout).toBe('');
-      expect(scripted.argsOf('node')).toEqual(hostArgs(scripted, 'claude'));
-      // The host is the script's own process (exec), whose pid the finish script signals.
-      expect(readFileSync(join(scripted.workspace, '.consola', 'host.pid'), 'utf8')).toBe(
-        `${ran.pid}\n`,
-      );
-      // A Claude session signs no Codex in.
-      expect(scripted.argsOf('codex')).toBeNull();
-      expect(
-        readFileSync(join(scripted.workspace, '.consola', 'pass-public-key.pem'), 'utf8'),
-      ).toBe(`${PASS_PUBLIC_KEY.trimEnd()}\n`);
-
-      const gitArgs = scripted.argsOf('git') ?? [];
-      expect(gitArgs.join('\n')).not.toContain(GIT_TOKEN);
-      expect(gitArgs.slice(-2)).toEqual([
-        `https://github.com/${REPOSITORY}.git`,
-        join(scripted.workspace, 'repo'),
-      ]);
-      const repo = join(scripted.workspace, 'repo');
-      expect(gitConfig(repo, 'user.name')).toBe('Consola session');
-      expect(gitConfig(repo, 'user.email')).toBe('session@consola.invalid');
-      expect(readFileSync(join(repo, '.git', 'config'), 'utf8')).not.toContain(GIT_TOKEN);
-
-      // The helper the repository keeps reads the token from the environment when git asks.
-      const helper = gitConfig(repo, 'credential.https://github.com.helper');
-      expect(helper.startsWith('!')).toBe(true);
-      const ask = (operation: string, token: string | undefined) =>
-        spawnSync('/bin/sh', ['-c', `${helper.slice(1)} "$@"`, 'helper', operation], {
-          encoding: 'utf8',
-          env: { PATH: '/usr/bin:/bin', ...(token === undefined ? {} : { GIT_TOKEN: token }) },
-        }).stdout;
-      expect(ask('get', GIT_TOKEN)).toBe(`username=x-access-token\npassword=${GIT_TOKEN}\n`);
-      expect(ask('store', GIT_TOKEN)).toBe('');
-      expect(ask('get', undefined)).toBe('');
-    },
-    TEST_TIMEOUT_MS,
-  );
-
-  /** Asks the helper a repository keeps, as git does, with `env` as its environment. */
-  const askHelper = (
-    repo: string,
-    operation: string,
-    env: Readonly<Record<string, string>>,
-  ): string => {
-    const helper = gitConfig(repo, 'credential.https://github.com.helper');
-    return spawnSync('/bin/sh', ['-c', `${helper.slice(1)} "$@"`, 'helper', operation], {
-      encoding: 'utf8',
-      env: { PATH: '/usr/bin:/bin', ...env },
-    }).stdout;
-  };
-
-  it(
-    "answers with the token file's first line, read afresh at every call, before $GIT_TOKEN",
-    () => {
-      const scripted = scriptMachine();
-      writeCloningGit(scripted);
-      writeRecordingNode(scripted);
-      const tokenFile = join(scripted.root, 'git-token');
-      const FILE_TOKEN = 'ghs_test0123456789';
-      const NEXT_TOKEN = 'ghs_test9876543210';
-      writeFileSync(tokenFile, `  ${FILE_TOKEN}  \nsecond line\n`);
-
-      const ran = runScript(scripted, { CONSOLA_GIT_TOKEN_FILE: tokenFile });
-      expect(ran.status, ran.stderr).toBe(0);
-      const repo = join(scripted.workspace, 'repo');
-      const config = readFileSync(join(repo, '.git', 'config'), 'utf8');
-      expect(config.includes(FILE_TOKEN)).toBe(false);
-      expect(config.includes(GIT_TOKEN)).toBe(false);
-      expect((scripted.argsOf('git') ?? []).join('\n').includes(FILE_TOKEN)).toBe(false);
-
-      const env = { CONSOLA_GIT_TOKEN_FILE: tokenFile, GIT_TOKEN };
-      expect(askHelper(repo, 'get', env)).toBe(`username=x-access-token\npassword=${FILE_TOKEN}\n`);
-      // The runner replaces the file; the next call reads the new token.
-      writeFileSync(tokenFile, `${NEXT_TOKEN}\n`);
-      expect(askHelper(repo, 'get', env)).toBe(`username=x-access-token\npassword=${NEXT_TOKEN}\n`);
-      expect(askHelper(repo, 'store', env)).toBe('');
-      // An empty first line, or a file that is not there, falls back to $GIT_TOKEN.
-      writeFileSync(tokenFile, '  \nignored\n');
-      expect(askHelper(repo, 'get', env)).toBe(`username=x-access-token\npassword=${GIT_TOKEN}\n`);
-      rmSync(tokenFile);
-      expect(askHelper(repo, 'get', env)).toBe(`username=x-access-token\npassword=${GIT_TOKEN}\n`);
-      // With neither, nothing is answered.
-      expect(askHelper(repo, 'get', { CONSOLA_GIT_TOKEN_FILE: tokenFile })).toBe('');
-      expect(askHelper(repo, 'get', {})).toBe('');
-    },
-    TEST_TIMEOUT_MS,
-  );
-
-  it(
-    "takes the token file's token out of a failed clone's message: no output and no git argument holds it, as it is or URL-encoded",
-    () => {
-      const scripted = scriptMachine();
-      const tokenFile = join(scripted.root, 'git-token');
-      const FILE_TOKEN = 'ghs_test0123/456+789';
-      writeFileSync(tokenFile, `${FILE_TOKEN}\n`);
-      writeScript(scripted.bin, 'git', [
-        scripted.record('git'),
-        `echo "fatal: unable to access 'https://x-access-token:${FILE_TOKEN}@github.com/${REPOSITORY}.git/': 403" >&2`,
-        `echo "remote: invalid credentials ${encodeURIComponent(FILE_TOKEN)}" >&2`,
-        'exit 128',
-      ]);
-      symlinkSync(process.execPath, join(scripted.bin, 'node'));
-
-      const ran = runScript(scripted, { CONSOLA_GIT_TOKEN_FILE: tokenFile, GIT_TOKEN: undefined });
-      expect(ran.status, ran.stderr).toBe(1);
-      const lines = ran.stdout.split('\n').filter((line) => line !== '');
-      expect(lines).toHaveLength(1);
-      const read = readSessionLine(lines[0] ?? '');
-      expect(read).toEqual({ kind: 'clone-failed', message: expect.any(String) });
-      const message = read.kind === 'clone-failed' ? read.message : '';
-      expect(message).toContain(REDACTED);
-      for (const output of [ran.stdout, ran.stderr, (scripted.argsOf('git') ?? []).join('\n')]) {
-        expect(output.includes(FILE_TOKEN)).toBe(false);
-        expect(output.includes(encodeURIComponent(FILE_TOKEN))).toBe(false);
-      }
     },
     TEST_TIMEOUT_MS,
   );
@@ -951,19 +1235,19 @@ describe('consola-session-start', () => {
     ['unset', undefined],
     ['empty', ''],
   ])(
-    'with CONSOLA_REPOSITORY %s, clones nothing, makes the folder empty, and runs the host there',
+    'with CONSOLA_REPOSITORY %s, writes no ~/.gitconfig, clones nothing, makes the folder empty, and runs the host there',
     (_case, repository) => {
       const scripted = scriptMachine();
       writeCloningGit(scripted);
       writeRecordingNode(scripted);
       writeScript(scripted.bin, 'codex', [scripted.record('codex'), 'exit 0']);
 
-      // A session with no repository has no git token either (`sandboxEnvFor`).
-      const ran = runScript(scripted, { CONSOLA_REPOSITORY: repository, GIT_TOKEN: undefined });
+      const ran = runScript(scripted, { CONSOLA_REPOSITORY: repository });
       expect(ran.status, ran.stderr).toBe(0);
       expect(ran.stdout).toBe('');
-      // git never ran: nothing was cloned, and no repository was configured.
+      // git never ran and no ~/.gitconfig was written.
       expect(scripted.argsOf('git')).toBeNull();
+      expect(existsSync(join(scripted.home, '.gitconfig'))).toBe(false);
       const repo = join(scripted.workspace, 'repo');
       expect(readdirSync(repo)).toEqual([]);
       expect(scripted.argsOf('node')).toEqual(hostArgs(scripted, 'claude'));
@@ -975,7 +1259,7 @@ describe('consola-session-start', () => {
   );
 
   it(
-    'with no repository, still passes an agent run to the host',
+    'with no repository, still passes an agent run to the host without writing ~/.gitconfig',
     () => {
       const scripted = scriptMachine();
       writeCloningGit(scripted);
@@ -986,11 +1270,11 @@ describe('consola-session-start', () => {
 
       const ran = runScript(scripted, {
         CONSOLA_REPOSITORY: undefined,
-        GIT_TOKEN: undefined,
         CONSOLA_AGENT_RUN: runFile,
       });
       expect(ran.status, ran.stderr).toBe(0);
       expect(scripted.argsOf('git')).toBeNull();
+      expect(existsSync(join(scripted.home, '.gitconfig'))).toBe(false);
       expect(scripted.argsOf('node')).toEqual([
         ...hostArgs(scripted, 'claude'),
         '--agent-run',
@@ -1009,7 +1293,6 @@ describe('consola-session-start', () => {
 
       const ran = runScript(scripted, {
         CONSOLA_REPOSITORY: undefined,
-        GIT_TOKEN: undefined,
         CONSOLA_CHECKOUT_REF: 'refs/pull/12/head',
         CONSOLA_CHECKOUT_SHA: 'a'.repeat(40),
       });
@@ -1023,119 +1306,62 @@ describe('consola-session-start', () => {
   );
 
   it(
-    "signs Codex in with the session's API key on stdin before it runs the host",
+    'for a Codex session, writes ~/.codex/config.toml (0600) pointing at the relay without calling codex login or requiring OPENAI_API_KEY',
     () => {
       const scripted = scriptMachine();
       writeCloningGit(scripted);
       writeRecordingNode(scripted);
-      writeScript(scripted.bin, 'codex', [
-        scripted.record('codex'),
-        `cat > '${join(scripted.root, 'codex.stdin')}'`,
-        'echo "Successfully logged in"',
-      ]);
+      writeScript(scripted.bin, 'codex', [scripted.record('codex'), 'exit 1']);
 
       const ran = runScript(scripted, {
         CONSOLA_HARNESS: 'codex',
-        ANTHROPIC_API_KEY: undefined,
-        OPENAI_API_KEY: OPENAI_KEY,
+        CONSOLA_RELAY_URL: `${RELAY_URL}///`,
+        ANTHROPIC_BASE_URL: undefined,
+        ANTHROPIC_AUTH_TOKEN: undefined,
       });
       expect(ran.status, ran.stderr).toBe(0);
       expect(ran.stdout).toBe('');
-      expect(scripted.argsOf('codex')).toEqual(['login', '--with-api-key']);
-      expect(readFileSync(join(scripted.root, 'codex.stdin'), 'utf8')).toBe(OPENAI_KEY);
+      expect(scripted.argsOf('codex')).toBeNull();
       expect(scripted.argsOf('node')).toEqual(hostArgs(scripted, 'codex'));
-    },
-    TEST_TIMEOUT_MS,
-  );
 
-  it(
-    'stops before the host when Codex cannot sign in, saying so without the key',
-    () => {
-      const scripted = scriptMachine();
-      writeCloningGit(scripted);
-      writeRecordingNode(scripted);
-      writeScript(scripted.bin, 'codex', [
-        'cat > /dev/null',
-        'echo "error: bad key" >&2',
-        'exit 1',
-      ]);
-
-      const ran = runScript(scripted, {
-        CONSOLA_HARNESS: 'codex',
-        ANTHROPIC_API_KEY: undefined,
-        OPENAI_API_KEY: OPENAI_KEY,
-      });
-      expect(ran.status).toBe(1);
-      expect(ran.stdout).toBe('');
-      expect(ran.stderr).toMatch(/consola-session-start: Codex could not sign in/);
-      expect(ran.stderr).not.toContain(OPENAI_KEY);
-      expect(scripted.argsOf('node')).toBeNull();
-    },
-    TEST_TIMEOUT_MS,
-  );
-
-  const PULL_REF = 'refs/pull/12/head';
-
-  /**
-   * A repository standing in for GitHub's, beside the workspace: `main`, and a pull request's
-   * commit that only `refs/pull/12/head` names (so a clone does not have it).
-   */
-  const originWithPullRequest = (scripted: ReturnType<typeof scriptMachine>) => {
-    const origin = join(scripted.root, 'origin');
-    mkdirSync(origin);
-    const git = (...args: string[]) =>
-      spawnSync(
-        realGit(),
-        ['-c', 'user.name=Sprocket', '-c', 'user.email=sprocket@example.invalid', ...args],
-        {
-          cwd: origin,
-          encoding: 'utf8',
-          env: { PATH: '/usr/bin:/bin', HOME: machine.home(), GIT_CONFIG_NOSYSTEM: '1' },
-        },
+      const codexDir = join(scripted.home, '.codex');
+      const codexConfig = join(codexDir, 'config.toml');
+      expect(statSync(codexDir).mode & 0o777).toBe(0o700);
+      expect(statSync(codexConfig).mode & 0o777).toBe(0o600);
+      expect(readFileSync(codexConfig, 'utf8')).toBe(
+        [
+          'model_provider = "consola_relay"',
+          '',
+          '[model_providers.consola_relay]',
+          'name = "Consola Relay"',
+          `base_url = "${RELAY_URL}/model/codex/v1"`,
+          `model_catalog_url = "${RELAY_URL}/model/codex/v1/models"`,
+          'wire_api = "responses"',
+          'env_key = "CONSOLA_RELAY_TOKEN"',
+          'requires_openai_auth = false',
+          'supports_websockets = false',
+          '',
+        ].join('\n'),
       );
-    git('init', '-q', '-b', 'main');
-    git('commit', '-q', '--allow-empty', '-m', 'main');
-    git('checkout', '-q', '-b', 'pull-request');
-    git('commit', '-q', '--allow-empty', '-m', 'the pull request');
-    const sha = git('rev-parse', 'HEAD').stdout.trim();
-    git('update-ref', PULL_REF, sha);
-    git('checkout', '-q', 'main');
-    git('branch', '-q', '-D', 'pull-request');
-    return { origin, sha };
-  };
-
-  /** A git that clones `origin` (a folder) for GitHub's address, and is git otherwise. */
-  const writeGitCloning = (scripted: ReturnType<typeof scriptMachine>, origin: string) =>
-    writeScript(scripted.bin, 'git', [
-      'for arg in "$@"; do last="$arg"; done',
-      'for arg in "$@"; do',
-      `  [ "$arg" = clone ] && exec '${realGit()}' clone -q '${origin}' "$last"`,
-      'done',
-      `exec '${realGit()}' "$@"`,
-    ]);
-
-  /** The agent run's file, where the runner writes it (under the test's workspace). */
-  const writeAgentRunFile = (scripted: ReturnType<typeof scriptMachine>): string => {
-    mkdirSync(join(scripted.workspace, '.consola'), { recursive: true });
-    const file = join(scripted.workspace, '.consola', 'agent-run.json');
-    writeFileSync(file, '{}\n');
-    return file;
-  };
+    },
+    TEST_TIMEOUT_MS,
+  );
 
   it(
-    "checks an agent run's pull request out at its commit, detached, then runs the host with the run",
-    () => {
+    "checks an agent run's pull request out at its commit through the relay, detached, then runs the host with the run",
+    async () => {
       const scripted = scriptMachine();
       const { origin, sha } = originWithPullRequest(scripted);
-      writeGitCloning(scripted, origin);
+      const { relayUrl, requests } = await startGitRelayStub(origin, REPOSITORY, RELAY_TOKEN);
       writeRecordingNode(scripted);
       const agentRun = writeAgentRunFile(scripted);
 
-      const ran = runScript(scripted, {
+      const ran = await runScriptAsync(scripted, {
+        CONSOLA_RELAY_URL: relayUrl,
+        ANTHROPIC_BASE_URL: `${relayUrl}/model/claude`,
         CONSOLA_AGENT_RUN: agentRun,
         CONSOLA_CHECKOUT_REF: PULL_REF,
         CONSOLA_CHECKOUT_SHA: sha,
-        GH_TOKEN: GIT_TOKEN,
       });
       expect(ran.status, ran.stderr).toBe(0);
       expect(ran.stdout).toBe('');
@@ -1144,33 +1370,39 @@ describe('consola-session-start', () => {
         '--agent-run',
         agentRun,
       ]);
+      // Clone and fetch both hit the loopback relay with Authorization: Bearer <RELAY_TOKEN>.
+      const infoRefCalls = requests.filter(
+        (r) => r.method === 'GET' && r.url.includes('/info/refs'),
+      );
+      expect(infoRefCalls.length).toBeGreaterThanOrEqual(2);
+      for (const req of requests) {
+        expect(req.url.startsWith(`/git/${REPOSITORY}.git/`), req.url).toBe(true);
+        expect(req.authorization).toBe(`Bearer ${RELAY_TOKEN}`);
+      }
       const repo = join(scripted.workspace, 'repo');
       const inRepo = (...args: string[]) =>
         spawnSync(realGit(), ['-C', repo, ...args], { encoding: 'utf8' });
       expect(inRepo('rev-parse', 'HEAD').stdout.trim()).toBe(sha);
       // Detached: HEAD names no branch.
       expect(inRepo('symbolic-ref', '-q', 'HEAD').status).not.toBe(0);
+      // Repo config never holds the relay token.
+      expect(readFileSync(join(repo, '.git', 'config'), 'utf8')).not.toContain(RELAY_TOKEN);
     },
     TEST_TIMEOUT_MS,
   );
 
   it(
     'on a commit the ref does not have prints one clone-failed line naming the ref and the commit, and runs no host',
-    () => {
+    async () => {
       const scripted = scriptMachine();
       const { origin } = originWithPullRequest(scripted);
-      writeGitCloning(scripted, origin);
-      // The failure's line is written by node: the real one, beside the recording stand-in.
-      writeScript(scripted.bin, 'node', [
-        'if [ "$1" = -e ]; then',
-        `  exec '${process.execPath}' "$@"`,
-        'fi',
-        scripted.record('node'),
-        'exit 0',
-      ]);
+      const { relayUrl } = await startGitRelayStub(origin, REPOSITORY, RELAY_TOKEN);
+      writeRelayNode(scripted);
       const missing = 'c'.repeat(40);
 
-      const ran = runScript(scripted, {
+      const ran = await runScriptAsync(scripted, {
+        CONSOLA_RELAY_URL: relayUrl,
+        ANTHROPIC_BASE_URL: `${relayUrl}/model/claude`,
         CONSOLA_AGENT_RUN: writeAgentRunFile(scripted),
         CONSOLA_CHECKOUT_REF: PULL_REF,
         CONSOLA_CHECKOUT_SHA: missing,
@@ -1188,7 +1420,7 @@ describe('consola-session-start', () => {
   );
 
   it(
-    'on a fetch that fails prints its words without the token, and runs no host',
+    'on a fetch that fails prints its words without CONSOLA_RELAY_TOKEN (raw or URL-encoded), and runs no host',
     () => {
       const scripted = scriptMachine();
       writeScript(scripted.bin, 'git', [
@@ -1196,21 +1428,18 @@ describe('consola-session-start', () => {
         'for arg in "$@"; do',
         `  [ "$arg" = clone ] && exec '${realGit()}' init -q "$last"`,
         '  if [ "$arg" = fetch ]; then',
-        `    echo "fatal: unable to access 'https://x-access-token:${GIT_TOKEN}@github.com/${REPOSITORY}.git/': 403" >&2`,
+        `    echo "fatal: unable to access '${RELAY_URL}/git/${REPOSITORY}.git/': Bearer ${ENCODABLE_RELAY_TOKEN} 403" >&2`,
+        `    echo "remote: rejected ${encodeURIComponent(ENCODABLE_RELAY_TOKEN)}" >&2`,
         '    exit 128',
         '  fi',
         'done',
         `exec '${realGit()}' "$@"`,
       ]);
-      writeScript(scripted.bin, 'node', [
-        'if [ "$1" = -e ]; then',
-        `  exec '${process.execPath}' "$@"`,
-        'fi',
-        scripted.record('node'),
-        'exit 0',
-      ]);
+      writeRelayNode(scripted);
 
       const ran = runScript(scripted, {
+        CONSOLA_RELAY_TOKEN: ENCODABLE_RELAY_TOKEN,
+        ANTHROPIC_AUTH_TOKEN: ENCODABLE_RELAY_TOKEN,
         CONSOLA_AGENT_RUN: writeAgentRunFile(scripted),
         CONSOLA_CHECKOUT_REF: PULL_REF,
         CONSOLA_CHECKOUT_SHA: 'd'.repeat(40),
@@ -1221,11 +1450,11 @@ describe('consola-session-start', () => {
       const read = readSessionLine(lines[0] ?? '');
       const message = read.kind === 'clone-failed' ? read.message : '';
       expect(message).toContain(`Could not check out ${PULL_REF}`);
-      expect(message).toContain(`403`);
+      expect(message).toContain('403');
       expect(message).toContain(REDACTED);
       for (const output of [ran.stdout, ran.stderr]) {
-        expect(output).not.toContain(GIT_TOKEN);
-        expect(output).not.toContain(encodeURIComponent(GIT_TOKEN));
+        expect(output).not.toContain(ENCODABLE_RELAY_TOKEN);
+        expect(output).not.toContain(encodeURIComponent(ENCODABLE_RELAY_TOKEN));
       }
       expect(scripted.argsOf('node')).toBeNull();
     },
@@ -1349,7 +1578,13 @@ describe('consola-session-follow', () => {
 });
 
 describe('the gh wrapper', () => {
-  const TOKEN = 'ghs_test0123456789';
+  const RELAY_TOKEN = 'aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW3xY5zA7bC9dE1fG3hI5jK7lM9nO1pQ-_';
+  const REPOSITORY = 'sprocket/catalog-portal';
+
+  type GhCaptured = {
+    readonly args: readonly string[];
+    readonly env: Readonly<Record<string, string | null>>;
+  };
 
   /** A wrapper laid over a real gh stand-in, as the template lays them (/usr/local/bin over /usr/local/lib/gh). */
   const installed = () => {
@@ -1358,13 +1593,31 @@ describe('the gh wrapper', () => {
     const realDir = join(root, 'lib', 'gh');
     mkdirSync(wrapperDir);
     mkdirSync(realDir, { recursive: true });
-    const seen = join(root, 'seen');
-    const seenToken = join(root, 'seen-token');
-    // The stand-in prints its arguments and GH_TOKEN to a file, so no token reaches a test failure,
-    // and the variable the wrapper reads the file into, `token`, to another.
+    const capturedFile = join(root, 'captured.json');
+    // The stand-in writes exact argv and env as JSON to a file so spaces, empty args, and
+    // unset vs empty env vars are observed verbatim without leaking tokens on stdout.
     writeFileSync(
       join(realDir, 'gh'),
-      `#!/bin/sh\nfor arg in "$@"; do printf 'arg:%s\\n' "$arg"; done > '${seen}'\nprintf 'token:%s\\n' "\${GH_TOKEN-unset}" >> '${seen}'\nprintf '%s\\n' "\${token-unset}" > '${seenToken}'\n`,
+      [
+        '#!/bin/sh',
+        `exec '${process.execPath}' -e '`,
+        'const fs = require("node:fs");',
+        'const keys = [',
+        '  "GH_HOST",',
+        '  "GH_ENTERPRISE_TOKEN",',
+        '  "GH_REPO",',
+        '  "GH_TOKEN",',
+        '  "GITHUB_TOKEN",',
+        '  "_consola_relay_host",',
+        '  "_consola_count",',
+        '  "_consola_expect_repo",',
+        '  "_consola_arg",',
+        '];',
+        'const env = Object.fromEntries(keys.map((k) => [k, Object.prototype.hasOwnProperty.call(process.env, k) ? process.env[k] : null]));',
+        `fs.writeFileSync(${JSON.stringify(capturedFile)}, JSON.stringify({ args: process.argv.slice(1), env }));`,
+        '\' -- "$@"',
+        '',
+      ].join('\n'),
     );
     chmodSync(join(realDir, 'gh'), 0o755);
     const wrapper = join(wrapperDir, 'gh');
@@ -1374,60 +1627,169 @@ describe('the gh wrapper', () => {
     );
     chmodSync(wrapper, 0o755);
     const run = (env: Readonly<Record<string, string>>, args: readonly string[]) => {
+      rmSync(capturedFile, { force: true });
       const ran = spawnSync('/bin/sh', [wrapper, ...args], {
         encoding: 'utf8',
         env: { PATH: `${wrapperDir}:/usr/bin:/bin`, ...env },
       });
-      return {
-        ran,
-        seen: existsSync(seen) ? readFileSync(seen, 'utf8') : '',
-        token: existsSync(seenToken) ? readFileSync(seenToken, 'utf8') : '',
-      };
+      const captured = existsSync(capturedFile)
+        ? (JSON.parse(readFileSync(capturedFile, 'utf8')) as GhCaptured)
+        : null;
+      return { ran, captured };
     };
     return { root, run };
   };
 
-  it('exports GH_TOKEN from the first line of the file for that call, and passes the arguments on', () => {
-    const { root, run } = installed();
-    const file = join(root, 'gh-token');
-    writeFileSync(file, `  ${TOKEN} \nsecond\n`);
-    const { ran, seen } = run({ CONSOLA_GH_TOKEN_FILE: file }, ['pr', 'view', '12']);
-    expect(ran.status, ran.stderr).toBe(0);
-    expect(seen).toBe(`arg:pr\narg:view\narg:12\ntoken:${TOKEN}\n`);
-    // Never an argument, and never on the wrapper's own output.
-    expect(
-      seen.split('\n').filter((line) => line.startsWith('arg:') && line.includes(TOKEN)),
-    ).toEqual([]);
-    expect(ran.stdout.includes(TOKEN)).toBe(false);
-    // Read afresh at every call.
-    writeFileSync(file, 'ghs_test9876543210\n');
-    expect(run({ CONSOLA_GH_TOKEN_FILE: file }, []).seen).toBe('token:ghs_test9876543210\n');
-  });
-
-  it('leaves a GH_TOKEN that is set alone, and any file that is unreadable or empty', () => {
-    const { root, run } = installed();
-    const file = join(root, 'gh-token');
-    writeFileSync(file, `${TOKEN}\n`);
-    expect(run({ CONSOLA_GH_TOKEN_FILE: file, GH_TOKEN: 'ghs_test_env' }, []).seen).toBe(
-      'token:ghs_test_env\n',
+  it('sets GH_HOST, GH_ENTERPRISE_TOKEN and GH_REPO, unsets GH_TOKEN/GITHUB_TOKEN, and rewrites github.com targets', () => {
+    const { run } = installed();
+    const { ran, captured } = run(
+      {
+        CONSOLA_RELAY_URL: 'https://relay.sprocket.test/',
+        CONSOLA_RELAY_TOKEN: RELAY_TOKEN,
+        CONSOLA_REPOSITORY: REPOSITORY,
+        GH_TOKEN: 'ghs_should_be_removed',
+        GITHUB_TOKEN: 'ghp_should_also_be_removed',
+      },
+      [
+        'pr',
+        'view',
+        'https://github.com/sprocket/catalog-portal/pull/5',
+        'http://github.com/sprocket/catalog-portal/issues/2',
+        '-R',
+        'github.com/sprocket/catalog-portal',
+        '--repo',
+        'github.com/sprocket/catalog-portal',
+        '--repo=github.com/sprocket/catalog-portal',
+        '-Rgithub.com/sprocket/catalog-portal',
+        '--title',
+        'Fix a bug with * spaces and "quotes"',
+        '--body',
+        'see https://github.com/sprocket/catalog-portal/pull/5',
+        '',
+        'https://example.com/keep-me',
+        '-R',
+        'sprocket/catalog-portal',
+      ],
     );
-    // An empty GH_TOKEN counts as unset.
-    expect(run({ CONSOLA_GH_TOKEN_FILE: file, GH_TOKEN: '' }, []).seen).toBe(`token:${TOKEN}\n`);
-    expect(run({}, ['auth', 'status']).seen).toBe('arg:auth\narg:status\ntoken:unset\n');
-    expect(run({ CONSOLA_GH_TOKEN_FILE: join(root, 'missing') }, []).seen).toBe('token:unset\n');
-    writeFileSync(file, '  \n');
-    expect(run({ CONSOLA_GH_TOKEN_FILE: file }, []).seen).toBe('token:unset\n');
+    expect(ran.status, ran.stderr).toBe(0);
+    expect(ran.stdout).toBe('');
+    expect(captured?.env).toEqual({
+      GH_HOST: 'relay.sprocket.test',
+      GH_ENTERPRISE_TOKEN: RELAY_TOKEN,
+      GH_REPO: REPOSITORY,
+      GH_TOKEN: null,
+      GITHUB_TOKEN: null,
+      _consola_relay_host: null,
+      _consola_count: null,
+      _consola_expect_repo: null,
+      _consola_arg: null,
+    });
+    expect(captured?.args).toEqual([
+      'pr',
+      'view',
+      'https://relay.sprocket.test/sprocket/catalog-portal/pull/5',
+      'https://relay.sprocket.test/sprocket/catalog-portal/issues/2',
+      '-R',
+      'relay.sprocket.test/sprocket/catalog-portal',
+      '--repo',
+      'relay.sprocket.test/sprocket/catalog-portal',
+      '--repo=relay.sprocket.test/sprocket/catalog-portal',
+      '-Rrelay.sprocket.test/sprocket/catalog-portal',
+      '--title',
+      'Fix a bug with * spaces and "quotes"',
+      '--body',
+      'see https://github.com/sprocket/catalog-portal/pull/5',
+      '',
+      'https://example.com/keep-me',
+      '-R',
+      'sprocket/catalog-portal',
+    ]);
+    // Relay token is never an argument and never printed.
+    expect(captured?.args.some((arg) => arg.includes(RELAY_TOKEN))).toBe(false);
+    expect(ran.stdout).not.toContain(RELAY_TOKEN);
+    expect(ran.stderr).not.toContain(RELAY_TOKEN);
   });
 
-  it('never hands the token on in a `token` the caller exported', () => {
+  it('derives host:port from http:// URLs, preserves an explicit GH_REPO, handles zero args, and unsets temporary variables', () => {
+    const { run } = installed();
+    const baseEnv = {
+      CONSOLA_RELAY_URL: 'http://127.0.0.1:3300/ignored/path',
+      CONSOLA_RELAY_TOKEN: RELAY_TOKEN,
+      CONSOLA_REPOSITORY: REPOSITORY,
+    };
+
+    const explicit = run(
+      {
+        ...baseEnv,
+        GH_REPO: 'sprocket/other-repo',
+        _consola_relay_host: 'caller-val',
+        _consola_arg: 'caller-arg',
+      },
+      [],
+    );
+    expect(explicit.ran.status, explicit.ran.stderr).toBe(0);
+    expect(explicit.captured?.args).toEqual([]);
+    expect(explicit.captured?.env).toEqual({
+      GH_HOST: '127.0.0.1:3300',
+      GH_ENTERPRISE_TOKEN: RELAY_TOKEN,
+      GH_REPO: 'sprocket/other-repo',
+      GH_TOKEN: null,
+      GITHUB_TOKEN: null,
+      _consola_relay_host: null,
+      _consola_count: null,
+      _consola_expect_repo: null,
+      _consola_arg: null,
+    });
+
+    // An empty GH_REPO falls back to CONSOLA_REPOSITORY.
+    const emptyRepo = run({ ...baseEnv, GH_REPO: '' }, ['pr', 'list']);
+    expect(emptyRepo.ran.status, emptyRepo.ran.stderr).toBe(0);
+    expect(emptyRepo.captured?.env.GH_REPO).toBe(REPOSITORY);
+  });
+
+  it('still unsets GH_TOKEN and GITHUB_TOKEN in a repo-less relay sandbox without setting GH_HOST or rewriting args', () => {
+    const { run } = installed();
+    const { ran, captured } = run(
+      {
+        CONSOLA_RELAY_URL: 'https://relay.sprocket.test',
+        CONSOLA_RELAY_TOKEN: RELAY_TOKEN,
+        GH_TOKEN: 'ghs_must_not_leak',
+        GITHUB_TOKEN: 'ghp_must_not_leak',
+      },
+      ['pr', 'view', 'https://github.com/sprocket/catalog-portal/pull/5'],
+    );
+    expect(ran.status, ran.stderr).toBe(0);
+    expect(captured?.env.GH_TOKEN).toBeNull();
+    expect(captured?.env.GITHUB_TOKEN).toBeNull();
+    expect(captured?.env.GH_HOST).toBeNull();
+    expect(captured?.env.GH_ENTERPRISE_TOKEN).toBeNull();
+    expect(captured?.env.GH_REPO).toBeNull();
+    expect(captured?.args).toEqual([
+      'pr',
+      'view',
+      'https://github.com/sprocket/catalog-portal/pull/5',
+    ]);
+  });
+
+  it('leaves gh unchanged when CONSOLA_RELAY_URL is unset and never reads CONSOLA_GH_TOKEN_FILE', () => {
     const { root, run } = installed();
-    const file = join(root, 'gh-token');
-    writeFileSync(file, `${TOKEN}\n`);
-    const ran = run({ CONSOLA_GH_TOKEN_FILE: file, token: 'sprocket-caller' }, []);
-    expect(ran.seen).toBe(`token:${TOKEN}\n`);
-    expect(ran.token).toBe('unset\n');
-    // With no file to read, the caller's own goes on as it was.
-    expect(run({ token: 'sprocket-caller' }, []).token).toBe('sprocket-caller\n');
+    const legacyFile = join(root, 'gh-token');
+    writeFileSync(legacyFile, 'ghs_legacy_ignored\n');
+
+    const { ran, captured } = run({ CONSOLA_GH_TOKEN_FILE: legacyFile }, [
+      'auth',
+      'status',
+      'https://github.com/sprocket/catalog-portal/pull/1',
+    ]);
+    expect(ran.status, ran.stderr).toBe(0);
+    expect(captured?.env.GH_TOKEN).toBeNull();
+    expect(captured?.env.GH_HOST).toBeNull();
+    expect(captured?.env.GH_ENTERPRISE_TOKEN).toBeNull();
+    expect(captured?.args).toEqual([
+      'auth',
+      'status',
+      'https://github.com/sprocket/catalog-portal/pull/1',
+    ]);
   });
 
   it('execs the real gh by the path the template installs it at, never itself', () => {

@@ -14,12 +14,14 @@
 //           PASS_PRIVATE_KEY, never the private one), so it needs no .env of its own
 //   runner  `consola-runner` (apps/runner) on the shared pool, once the API answers, calling
 //           its runner routes at http://127.0.0.1:<its port> (tools/dev-runner.mjs): only when
-//           apps/runner/.env exists and apps/cloud-api/.env sets RUNNER_SECRET and
-//           CONNECTION_SECRETS_KEY and no RUNNER_WORKSPACE_ID (a runner's .env still at
-//           packages/host/.env, where it lived before the runner was a package of its own, is read
-//           there, with a line saying to move it). Each session's model key is its workspace's,
-//           set in Settings › Model keys, and its git token comes from the workspace's GitHub
-//           installation: both reach the runner with the session, never from its .env
+//           apps/runner/.env exists and apps/cloud-api/.env sets RUNNER_SECRET,
+//           CONNECTION_SECRETS_KEY, RELAY_SECRET, RELAY_URL and RELAY_INTERNAL_URL and no
+//           RUNNER_WORKSPACE_ID (a runner's .env still at packages/host/.env, where it lived
+//           before the runner was a package of its own, is read there, with a line saying to move
+//           it). Each session's model key is its workspace's, set in Settings › Model keys, and
+//           its git token comes from the workspace's GitHub installation: both stay in the cloud
+//           API and are injected by the relay using the session's relay token, never reaching the
+//           runner or its sandboxes
 //   relay   apps/relay on 3300 (the run door) and 3301 (the internal door), restarting on every
 //           edit: only when apps/cloud-api/.env sets RELAY_SECRET, RELAY_URL and
 //           RELAY_INTERNAL_URL. Its settings come from that .env, so it needs no .env of its own

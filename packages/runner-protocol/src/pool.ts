@@ -1,7 +1,7 @@
 import { CONVERSATION_RECORD_ID_MAX } from './conversationRecord.js';
 import { readRecordCopyPoint } from './conversationRecordCopy.js';
 import type { RecordCopyPoint } from './conversationRecordCopy.js';
-import { isHarness, readCellMessage, readRunnerMessage } from './messages.js';
+import { isHarness, isHostUrl, readCellMessage, readRunnerMessage } from './messages.js';
 import type {
   Harness,
   RecordAck,
@@ -257,7 +257,7 @@ export type GiveUpReason = (typeof GIVE_UP_REASONS)[number];
 /** The most characters of the field a give-up names. */
 export const GIVE_UP_FIELD_MAX = 128;
 
-/** A field of the protocol, as a reader's reason names one: `gitToken.token`, `start`. */
+/** A field of the protocol, as a reader's reason names one: `relay.token`, `start`. */
 const FIELD_PATH = /^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*$/;
 
 /** A field of the protocol, named by its path: letters and digits, dotted, `GIVE_UP_FIELD_MAX` at most. */
@@ -331,57 +331,50 @@ export function readRecordAnswer(json: unknown, sessionId: string): ReadResult<R
   return read(answer);
 }
 
-/** The fewest characters of a workspace's model key. */
-export const MODEL_KEY_MIN = 8;
-/** The most characters of a workspace's model key. */
-export const MODEL_KEY_MAX = 512;
+/**
+ * The length of a session's relay token: 48 random+MAC bytes encoded as unpadded base64url
+ * (`^[A-Za-z0-9_-]{64}$`).
+ */
+export const RELAY_TOKEN_LENGTH = 64;
 
-/** A string of visible ASCII (`!` to `~`): no space and no control character. */
-const isVisibleAscii = (value: string): boolean => /^[\x21-\x7e]+$/.test(value);
+const RELAY_TOKEN = /^[A-Za-z0-9_-]{64}$/;
 
-/** A workspace's model key: `MODEL_KEY_MIN` to `MODEL_KEY_MAX` characters of visible ASCII. */
-export function isModelKey(value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    value.length >= MODEL_KEY_MIN &&
-    value.length <= MODEL_KEY_MAX &&
-    isVisibleAscii(value)
-  );
+/**
+ * The origin of the relay a session speaks to: an `https:` origin, or an `http:` origin for the
+ * machine's own loopback address (`127.0.0.1`, `[::1]`, `localhost`), with no user info, path,
+ * query or fragment (`value === url.origin`).
+ */
+export function isRelayUrl(value: unknown): value is string {
+  return isHostUrl(value);
 }
 
-/**
- * The most characters of a git token. GitHub's installation tokens are stateless since 2026
- * (`ghs_<app id>_<JWT>`, about 520 characters, longer as GitHub adds claims), and GitHub documents
- * no maximum, so the cap is generous: it bounds what a reader holds, never a token's format.
- */
-export const GIT_TOKEN_MAX = 4096;
+/** A session's relay token: 64 base64url characters (`^[A-Za-z0-9_-]{64}$`). */
+export function isRelayToken(value: unknown): value is string {
+  return typeof value === 'string' && RELAY_TOKEN.test(value);
+}
+
+/** What a sandbox needs to reach the relay for model and git calls, instead of raw credentials. */
+export type SessionRelay = {
+  readonly url: string;
+  readonly token: string;
+};
 
 /**
- * A git token, read as opaque: 1 to `GIT_TOKEN_MAX` characters of visible ASCII. Visible ASCII
- * alone, so no line break or space reaches git's credential protocol (the sandbox's helper prints
- * `password=<token>` from the token file's first line).
+ * Reads a session's relay coordinates, strictly. Refusal reasons name `relay`, `relay.url` or
+ * `relay.token`, and never quote the URL or token.
  */
-export function isGitToken(value: unknown): value is string {
-  return typeof value === 'string' && value.length <= GIT_TOKEN_MAX && isVisibleAscii(value);
+export function readSessionRelay(value: unknown): ReadResult<SessionRelay> {
+  if (!isRecord(value)) return refused('`relay` is not an object');
+  const fields = fieldProblem(value, ['url', 'token'], '`relay`');
+  if (fields !== null) return refused(fields);
+  const { url, token } = value;
+  if (!isRelayUrl(url)) return refused('`relay.url` is not the origin of a relay');
+  if (!isRelayToken(token)) return refused('`relay.token` is not a relay token');
+  return read({ url, token });
 }
 
 /** A time in whole seconds since the epoch, above 0, as `SandboxLinkReport.endsBy` is. */
 const isEpochSeconds = (value: unknown): value is number => isWholeNumber(value) && value > 0;
-
-/** A short-lived git token for a session's repository, with when it runs out (whole seconds). */
-export type GitToken = { token: string; expiresAt: number };
-
-function readGitToken(value: unknown, field: string): ReadResult<GitToken> {
-  if (!isRecord(value)) return refused(`\`${field}\` is not an object`);
-  const fields = fieldProblem(value, ['token', 'expiresAt'], `\`${field}\``);
-  if (fields !== null) return refused(fields);
-  const { token, expiresAt } = value;
-  if (!isGitToken(token)) return refused(`\`${field}.token\` is not a git token`);
-  if (!isEpochSeconds(expiresAt)) {
-    return refused(`\`${field}.expiresAt\` is not a time in whole seconds`);
-  }
-  return read({ token, expiresAt });
-}
 
 /**
  * The session a runner takes over from another that died: the sandbox it runs in, when the session
@@ -407,28 +400,26 @@ function readTakeover(value: unknown): ReadResult<Takeover> {
 
 /** What the cell answers a runner's claim of a session's start: all it needs to run it. */
 export type SessionClaim = {
-  lease: number;
-  leaseExpiresAt: number;
-  start: SessionStart;
-  modelKey: string;
-  gitToken: GitToken | null;
-  takeover: Takeover | null;
+  readonly lease: number;
+  readonly leaseExpiresAt: number;
+  readonly start: SessionStart;
+  readonly relay: SessionRelay;
+  readonly takeover: Takeover | null;
 };
 
 /**
  * Reads the answer to a claim for the session its path names (`sessionId`, trusted, compared and
- * not validated). The git token is there exactly when the start names a repository. A reason never
- * holds the model key or a token.
+ * not validated). A reason never quotes the relay address or token.
  */
 export function readSessionClaim(json: unknown, sessionId: string): ReadResult<SessionClaim> {
   if (!isRecord(json)) return refused('the claim is not an object');
   const fields = fieldProblem(
     json,
-    ['lease', 'leaseExpiresAt', 'start', 'modelKey', 'gitToken', 'takeover'],
+    ['lease', 'leaseExpiresAt', 'start', 'relay', 'takeover'],
     'the claim',
   );
   if (fields !== null) return refused(fields);
-  const { lease, leaseExpiresAt, start, modelKey, gitToken, takeover } = json;
+  const { lease, leaseExpiresAt, start, relay, takeover } = json;
   if (!isLease(lease)) return refused('`lease` is not a whole number from 0');
   if (!isEpochSeconds(leaseExpiresAt)) {
     return refused('`leaseExpiresAt` is not a time in whole seconds');
@@ -440,20 +431,8 @@ export function readSessionClaim(json: unknown, sessionId: string): ReadResult<S
   if (started.sessionId !== sessionId) {
     return refused('`start.sessionId` is not the session the claim is for');
   }
-  if (!isModelKey(modelKey)) return refused('`modelKey` is not a model key');
-  let token: GitToken | null = null;
-  if (gitToken !== null) {
-    const tokenRead = readGitToken(gitToken, 'gitToken');
-    if (!tokenRead.ok) return tokenRead;
-    token = tokenRead.value;
-  }
-  if ((started.repository === undefined) !== (token === null)) {
-    return refused(
-      token === null
-        ? '`gitToken` is null though `start` names a repository'
-        : '`gitToken` is set though `start` names no repository',
-    );
-  }
+  const relayRead = readSessionRelay(relay);
+  if (!relayRead.ok) return relayRead;
   let taken: Takeover | null = null;
   if (takeover !== null) {
     const found = readTakeover(takeover);
@@ -464,34 +443,25 @@ export function readSessionClaim(json: unknown, sessionId: string): ReadResult<S
     lease,
     leaseExpiresAt,
     start: started,
-    modelKey,
-    gitToken: token,
+    relay: relayRead.value,
     takeover: taken,
   });
 }
 
-/** What the cell answers a lease renewal: when the lease runs out now, and a fresh git token if due. */
-export type Renewal = { leaseExpiresAt: number; stop: boolean; gitToken?: GitToken };
+/** What the cell answers a lease renewal: when the lease runs out now, and whether to stop. */
+export type Renewal = { readonly leaseExpiresAt: number; readonly stop: boolean };
 
-/** Reads the answer to a renewal. An absent `gitToken` means no new token; `null` is refused. */
+/** Reads the answer to a renewal, strictly. */
 export function readRenewal(json: unknown): ReadResult<Renewal> {
   if (!isRecord(json)) return refused('the renewal is not an object');
-  const withToken = Object.hasOwn(json, 'gitToken');
-  const fields = fieldProblem(
-    json,
-    ['leaseExpiresAt', 'stop', ...(withToken ? ['gitToken'] : [])],
-    'the renewal',
-  );
+  const fields = fieldProblem(json, ['leaseExpiresAt', 'stop'], 'the renewal');
   if (fields !== null) return refused(fields);
   const { leaseExpiresAt, stop } = json;
   if (!isEpochSeconds(leaseExpiresAt)) {
     return refused('`leaseExpiresAt` is not a time in whole seconds');
   }
   if (typeof stop !== 'boolean') return refused('`stop` is not a boolean');
-  if (!withToken) return read({ leaseExpiresAt, stop });
-  const token = readGitToken(json.gitToken, 'gitToken');
-  if (!token.ok) return token;
-  return read({ leaseExpiresAt, stop, gitToken: token.value });
+  return read({ leaseExpiresAt, stop });
 }
 
 /** What the runner asks a session's host: print the record again from this point. */

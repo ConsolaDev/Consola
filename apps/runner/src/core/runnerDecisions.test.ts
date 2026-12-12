@@ -5,14 +5,13 @@ import {
   readAgentRunReport,
   SESSION_TEMPLATE,
 } from '@consola/runner-protocol';
-import type { AgentRun, SessionStart } from '@consola/runner-protocol';
+import type { AgentRun, SessionRelay, SessionStart } from '@consola/runner-protocol';
 import { describe, expect, it } from 'vite-plus/test';
 import {
   AGENT_RUN_FILE,
   agentRunFilesFor,
   apiUrlProblem,
   HostLineBuffer,
-  GIT_TOKEN_FILE,
   harnessRefusal,
   JsonScrubber,
   leftoverVariables,
@@ -678,42 +677,67 @@ describe('sandboxEnvFor', () => {
     harness,
     passPublicKeyPem: '-----BEGIN PUBLIC KEY-----\nMCow\n-----END PUBLIC KEY-----\n',
   });
-  const KEY = 'sk-ant-sprocket';
+  const RELAY: SessionRelay = {
+    url: 'https://relay.sprocket.test',
+    token: 'relay_sprocket_0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLM',
+  };
 
-  it('gives a claude session its variables, a pointer to the token file, and the Anthropic key only', () => {
-    expect(sandboxEnvFor(start('claude'), KEY, 10)).toEqual({
+  it('gives a claude session its variables and relay routing, with no upstream key or token file', () => {
+    expect(sandboxEnvFor(start('claude'), RELAY, 10)).toEqual({
       CONSOLA_SESSION_ID: ID,
       CONSOLA_HARNESS: 'claude',
       CONSOLA_REPOSITORY: 'sprocket/catalog-portal',
       CONSOLA_PASS_PUBLIC_KEY: start('claude').passPublicKeyPem,
       CONSOLA_SESSION_IDLE_MINUTES: '10',
-      CONSOLA_GIT_TOKEN_FILE: GIT_TOKEN_FILE,
-      ANTHROPIC_API_KEY: KEY,
+      CONSOLA_RELAY_URL: RELAY.url,
+      CONSOLA_RELAY_TOKEN: RELAY.token,
+      ANTHROPIC_BASE_URL: `${RELAY.url}/model/claude`,
+      ANTHROPIC_AUTH_TOKEN: RELAY.token,
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     });
-    expect(GIT_TOKEN_FILE).toBe('/workspace/.consola/git-token');
   });
 
-  it('gives a codex session the model key under the OpenAI name only', () => {
-    const env = sandboxEnvFor(start('codex'), 'sk-openai-sprocket', 2.5);
-    expect(env.OPENAI_API_KEY).toBe('sk-openai-sprocket');
-    expect(env).not.toHaveProperty('ANTHROPIC_API_KEY');
-    expect(env.CONSOLA_SESSION_IDLE_MINUTES).toBe('2.5');
+  it('gives a codex session its relay variables alone, with no OpenAI key or Claude relay variables', () => {
+    const env = sandboxEnvFor(start('codex'), RELAY, 2.5);
+    expect(env).toEqual({
+      CONSOLA_SESSION_ID: ID,
+      CONSOLA_HARNESS: 'codex',
+      CONSOLA_REPOSITORY: 'sprocket/catalog-portal',
+      CONSOLA_PASS_PUBLIC_KEY: start('codex').passPublicKeyPem,
+      CONSOLA_SESSION_IDLE_MINUTES: '2.5',
+      CONSOLA_RELAY_URL: RELAY.url,
+      CONSOLA_RELAY_TOKEN: RELAY.token,
+    });
+    for (const name of [
+      'OPENAI_API_KEY',
+      'ANTHROPIC_API_KEY',
+      'ANTHROPIC_BASE_URL',
+      'ANTHROPIC_AUTH_TOKEN',
+      'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC',
+    ]) {
+      expect(env).not.toHaveProperty(name);
+    }
   });
 
-  it('gives no key variable for an empty model key', () => {
-    expect(sandboxEnvFor(start('claude'), '', 10)).not.toHaveProperty('ANTHROPIC_API_KEY');
-  });
-
-  it('never gives a token, in any variable, for any kind of session', () => {
+  it('never gives an upstream credential or token file variable, for any kind of session', () => {
     const { checkout: _checkout, ...noCheckout } = run;
     for (const session of [
       start('claude'),
+      start('codex'),
       { ...start('claude'), agentRun: run },
-      { ...start('claude'), agentRun: noCheckout },
+      { ...start('codex'), agentRun: noCheckout },
     ]) {
-      const env = sandboxEnvFor(session, KEY, 10);
-      expect(env).not.toHaveProperty('GIT_TOKEN');
-      expect(env).not.toHaveProperty('GH_TOKEN');
+      const env = sandboxEnvFor(session, RELAY, 10);
+      for (const name of [
+        'ANTHROPIC_API_KEY',
+        'OPENAI_API_KEY',
+        'GIT_TOKEN',
+        'GH_TOKEN',
+        'CONSOLA_GIT_TOKEN_FILE',
+        'CONSOLA_GH_TOKEN_FILE',
+      ]) {
+        expect(env).not.toHaveProperty(name);
+      }
     }
   });
 
@@ -730,20 +754,19 @@ describe('sandboxEnvFor', () => {
     files: [{ path: 'agents/reviewer.md', content: '# Reviewer\n' }],
   };
 
-  it('gives an agent run where its run is, the commit to check out, and the token file for gh', () => {
-    expect(sandboxEnvFor({ ...start('claude'), agentRun: run }, KEY, 10)).toEqual({
-      ...sandboxEnvFor(start('claude'), KEY, 10),
+  it('gives an agent run where its run is and the commit to check out, with no token file variables', () => {
+    expect(sandboxEnvFor({ ...start('claude'), agentRun: run }, RELAY, 10)).toEqual({
+      ...sandboxEnvFor(start('claude'), RELAY, 10),
       CONSOLA_AGENT_RUN: AGENT_RUN_FILE,
       CONSOLA_CHECKOUT_REF: 'refs/pull/12/head',
       CONSOLA_CHECKOUT_SHA: 'a'.repeat(40),
-      CONSOLA_GH_TOKEN_FILE: GIT_TOKEN_FILE,
     });
     expect(AGENT_RUN_FILE).toBe('/workspace/.consola/agent-run.json');
   });
 
   it('gives an agent run with no checkout no checkout variables', () => {
     const { checkout: _checkout, ...noCheckout } = run;
-    const env = sandboxEnvFor({ ...start('claude'), agentRun: noCheckout }, KEY, 10);
+    const env = sandboxEnvFor({ ...start('claude'), agentRun: noCheckout }, RELAY, 10);
     expect(env.CONSOLA_AGENT_RUN).toBe(AGENT_RUN_FILE);
     for (const name of ['CONSOLA_CHECKOUT_REF', 'CONSOLA_CHECKOUT_SHA']) {
       expect(env).not.toHaveProperty(name);
@@ -751,11 +774,12 @@ describe('sandboxEnvFor', () => {
   });
 
   it("gives an ordinary session none of an agent run's variables", () => {
-    const env = sandboxEnvFor(start('claude'), KEY, 10);
+    const env = sandboxEnvFor(start('claude'), RELAY, 10);
     for (const name of [
       'CONSOLA_AGENT_RUN',
       'CONSOLA_CHECKOUT_REF',
       'CONSOLA_CHECKOUT_SHA',
+      'CONSOLA_GIT_TOKEN_FILE',
       'CONSOLA_GH_TOKEN_FILE',
     ]) {
       expect(env).not.toHaveProperty(name);
@@ -769,27 +793,35 @@ describe('sandboxEnvFor', () => {
     ]);
   });
 
-  it('gives a session with no repository no repository and no token file, so it can push nowhere', () => {
+  it('gives a session with no repository no repository variable while keeping its relay variables', () => {
     const { repository: _repository, ...withNone } = start('claude');
     const { checkout: _checkout, ...onNoCheckout } = run;
     for (const session of [withNone, { ...withNone, agentRun: onNoCheckout }]) {
-      const env = sandboxEnvFor(session, KEY, 10);
+      const env = sandboxEnvFor(session, RELAY, 10);
       for (const name of [
         'CONSOLA_REPOSITORY',
         'CONSOLA_GIT_TOKEN_FILE',
         'CONSOLA_GH_TOKEN_FILE',
+        'ANTHROPIC_API_KEY',
       ]) {
         expect(env).not.toHaveProperty(name);
       }
       expect(env.CONSOLA_HARNESS).toBe('claude');
-      expect(env.ANTHROPIC_API_KEY).toBe(KEY);
+      expect(env.CONSOLA_RELAY_URL).toBe(RELAY.url);
+      expect(env.CONSOLA_RELAY_TOKEN).toBe(RELAY.token);
+      expect(env.ANTHROPIC_BASE_URL).toBe(`${RELAY.url}/model/claude`);
+      expect(env.ANTHROPIC_AUTH_TOKEN).toBe(RELAY.token);
     }
-    expect(sandboxEnvFor({ ...withNone, agentRun: onNoCheckout }, KEY, 10)).toEqual({
+    expect(sandboxEnvFor({ ...withNone, agentRun: onNoCheckout }, RELAY, 10)).toEqual({
       CONSOLA_SESSION_ID: ID,
       CONSOLA_HARNESS: 'claude',
       CONSOLA_PASS_PUBLIC_KEY: withNone.passPublicKeyPem,
       CONSOLA_SESSION_IDLE_MINUTES: '10',
-      ANTHROPIC_API_KEY: KEY,
+      CONSOLA_RELAY_URL: RELAY.url,
+      CONSOLA_RELAY_TOKEN: RELAY.token,
+      ANTHROPIC_BASE_URL: `${RELAY.url}/model/claude`,
+      ANTHROPIC_AUTH_TOKEN: RELAY.token,
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
       CONSOLA_AGENT_RUN: AGENT_RUN_FILE,
     });
   });

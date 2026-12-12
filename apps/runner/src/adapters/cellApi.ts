@@ -55,8 +55,8 @@ import type { paths } from './api/apiContract.ts';
  *   session's whole start. Past it the cell is unreachable. A redirect is never followed, so the
  *   token goes to the cell alone.
  * - **A session's id is one encoded path segment**, whatever it holds.
- * - **No line holds the token, a body, a key or a git token**: it names a route and a status, or
- *   a reader's reason (which names a field, never its contents). A call that got no answer is
+ * - **No line holds the token, a body or a session relay token**: it names a route and a status,
+ *   or a reader's reason (which names a field, never its contents). A call that got no answer is
  *   logged with what `fetch` threw as `err`, scrubbed by the runner's log like every line.
  */
 

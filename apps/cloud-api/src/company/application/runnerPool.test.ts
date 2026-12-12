@@ -257,6 +257,7 @@ describe('claimLease', () => {
         takeover: null,
         agentRun: null,
         gitToken: null,
+        relayTokenSealed: null,
       },
     });
 
@@ -352,6 +353,7 @@ describe('claimLease', () => {
         },
         agentRun: null,
         gitToken: null,
+        relayTokenSealed: null,
       },
     });
     // Made again, the same answer.

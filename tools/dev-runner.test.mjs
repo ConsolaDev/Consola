@@ -12,11 +12,14 @@ import {
 const pool = {
   RUNNER_SECRET: 'x'.repeat(32),
   CONNECTION_SECRETS_KEY: `${'k'.repeat(43)}=`,
+  RELAY_SECRET: 'r'.repeat(32),
+  RELAY_URL: 'https://relay-dev.consola.dev',
+  RELAY_INTERNAL_URL: 'http://127.0.0.1:3301',
 };
 const file = 'apps/cloud-api/.env';
 const none = new Set();
 
-test('the runner starts when the API runs the pool: a RUNNER_SECRET, a CONNECTION_SECRETS_KEY and no RUNNER_WORKSPACE_ID', () => {
+test('the runner starts when the API runs the pool: RUNNER_SECRET, CONNECTION_SECRETS_KEY, relay settings and no RUNNER_WORKSPACE_ID', () => {
   assert.equal(runnerSkipped(pool, file, RUNNER_ENV, none, {}), null);
   assert.equal(
     runnerSkipped({ ...pool, RUNNER_WORKSPACE_ID: '' }, file, RUNNER_ENV, none, {}),
@@ -62,6 +65,23 @@ test('the runner stays out when the API sets no CONNECTION_SECRETS_KEY, which th
   assert.match(
     runnerSkipped({ ...pool, CONNECTION_SECRETS_KEY: '' }, file, RUNNER_ENV, none, {}),
     /^skipped: apps\/cloud-api\/\.env sets no CONNECTION_SECRETS_KEY, which the shared pool opens each workspace's model key with/,
+  );
+});
+
+test('the runner stays out when the API misses any relay setting, which the pool needs for session relay tokens', () => {
+  assert.equal(
+    runnerSkipped(
+      { ...pool, RELAY_SECRET: '', RELAY_URL: '', RELAY_INTERNAL_URL: '' },
+      file,
+      RUNNER_ENV,
+      none,
+      {},
+    ),
+    'skipped: apps/cloud-api/.env sets no RELAY_SECRET, RELAY_URL, RELAY_INTERNAL_URL, which the shared pool needs for session relay tokens (set all three, see apps/relay/README.md)',
+  );
+  assert.match(
+    runnerSkipped({ ...pool, RELAY_URL: '' }, file, RUNNER_ENV, none, {}),
+    /^skipped: apps\/cloud-api\/\.env sets no RELAY_URL, which the shared pool needs for session relay tokens/,
   );
 });
 

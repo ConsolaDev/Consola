@@ -1977,15 +1977,15 @@ and nobody approves.
   `status` line and the idle exit count every thread the same way (`currentStatus`).
 - **Known gap: the sandbox trusts the pull request.** Every thread runs in full access, in a
   checkout of the pull request's head, whose `.claude` settings, hooks and `CLAUDE.md` the CLI
-  loads, and the sandbox holds the session's git token, in the file git and `gh` read
-  (`CONSOLA_GIT_TOKEN_FILE`, `CONSOLA_GH_TOKEN_FILE`): narrowed to the run's one repository, with
-  write to its contents and pull requests, and to its workflows where the installation accepted
-  that, for an hour and renewed while it runs, whoever opened the pull request. Nothing skips a
-  fork or an author outside the organisation. So a runner serves agent runs only on repositories
-  whose contributors are trusted, until untrusted heads are refused.
+  loads, and the sandbox holds the session's relay token (`CONSOLA_RELAY_TOKEN`), through which
+  the relay proxies models plus git and GitHub calls narrowed to the run's one repository (write
+  to its contents and pull requests, and to its workflows where the installation accepted that),
+  whoever opened the pull request. Nothing skips a fork or an author outside the organisation. So
+  a runner serves agent runs only on repositories whose contributors are trusted, until untrusted
+  heads are refused.
 - **No repository, no checkout.** A run of a factory that names no repository (a request from
   Slack, say) starts with no `--cwd` checkout: its folder is `SESSION_REPOSITORY_DIR`, made empty
-  by the start script, and its sandbox has no git token. The host's agent-run code assumes no
+  by the start script, and the start script writes no `~/.gitconfig`. The host's agent-run code assumes no
   checkout: what it tells agents speaks of the working folder (`DISPATCH_GUIDE`), and t3 skips
   its git checkpoints in a folder that is no repository.
 - **A person's follow-up** (`session/adapters/followUpHttp.ts`, the session access's other route,
@@ -2268,32 +2268,39 @@ own the same way.
   `CONSOLA_SESSION_TEMPLATE` gives), with `E2B_API_KEY` from
   the environment or `packages/sandbox/.env`.
 - **The start script**, `consola-session-start` (POSIX `sh`), run by the runner
-  in each sandbox: with no `CONSOLA_REPOSITORY` (unset or empty) it clones
-  nothing and makes `/workspace/repo` empty, and refuses a
-  `CONSOLA_CHECKOUT_REF` (on stderr, exit 1); otherwise it clones `https://github.com/$CONSOLA_REPOSITORY.git` into
-  `/workspace/repo` (the whole URL, so an owner starting with `-` is no option)
-  with a credential helper for github.com that answers with the first line,
-  trimmed, of the file `$CONSOLA_GIT_TOKEN_FILE` names when it is readable and
-  not empty (read afresh at every call: the runner writes the session's token
-  to `/workspace/.consola/git-token` before the script runs and replaces it
-  before its hour runs out, which a running process's environment could not
-  show; a template built before reads none), else with `$GIT_TOKEN` as the
-  environment holds it, else with nothing, so the token is never in a URL, on a
-  command line, in `.git/config` or in git's error text; the repository keeps that helper (an
-  empty one first, so no helper of the machine's is asked or stores the token),
-  `user.name` `Consola session` and `user.email` `session@consola.invalid`. A
-  failed clone prints one `clone-failed` line (`StartScriptLine`), git's words
-  with the token (the file's and `$GIT_TOKEN`, each as it is and URL-encoded)
-  taken out by `node -e`, and exits 1.
-  With `CONSOLA_CHECKOUT_REF` (an agent run's) it then fetches that ref, checks
-  `CONSOLA_CHECKOUT_SHA` out detached and requires `HEAD` to be it, a failure
-  printing the same one line. It makes `/workspace/.consola` `0700`, every
-  time (the runner may have made it already, at `0755`, for `agent-run.json`,
-  and the host refuses a socket folder others may open), writes
-  `$CONSOLA_PASS_PUBLIC_KEY` to `/workspace/.consola/pass-public-key.pem`,
-  signs Codex in for a Codex session (`codex login --with-api-key`, the key on
-  stdin: Codex reads no API key from its environment, where Claude Code reads
-  `ANTHROPIC_API_KEY`), and then `exec`s `node /opt/consola/consola-host.mjs
+  in each sandbox: it requires `CONSOLA_SESSION_ID`, `CONSOLA_HARNESS`,
+  `CONSOLA_PASS_PUBLIC_KEY`, `CONSOLA_RELAY_URL` (trailing `/` stripped, must
+  start with `https://` or `http://`, with no whitespace, quotes, brackets,
+  comments, backslashes or control characters) and `CONSOLA_RELAY_TOKEN` (same
+  character check), and for Claude requires `ANTHROPIC_BASE_URL` and
+  `ANTHROPIC_AUTH_TOKEN` (never reading `ANTHROPIC_API_KEY`). No raw model API
+  key or GitHub token enters the sandbox. With no `CONSOLA_REPOSITORY` (unset
+  or empty) it writes no `~/.gitconfig`, clones nothing, makes `/workspace/repo`
+  empty, and refuses a `CONSOLA_CHECKOUT_REF` (on stderr, exit 1); otherwise it
+  writes `$HOME/.gitconfig` atomically (`chmod 0600`) with `[url
+  "<relay_url>/git/"]` `insteadOf` rules for GitHub and `[http
+  "<relay_url>/git/"]` `extraHeader = Authorization: Bearer
+  <CONSOLA_RELAY_TOKEN>`, then clones
+  `https://github.com/$CONSOLA_REPOSITORY.git` into `/workspace/repo` (the whole
+  URL, so an owner starting with `-` is no option) with
+  `GIT_TERMINAL_PROMPT=0`. `$repo/.git/config` keeps no token and no credential
+  helper, only `user.name` `Consola session` and `user.email`
+  `session@consola.invalid`. A failed clone prints one `clone-failed` line
+  (`StartScriptLine`), git's words with `$CONSOLA_RELAY_TOKEN` (as it is and
+  URL-encoded) taken out by `node -e`, and exits 1.
+  With `CONSOLA_CHECKOUT_REF` (an agent run's) it then fetches that ref through
+  the relay via `~/.gitconfig`, checks `CONSOLA_CHECKOUT_SHA` out detached and
+  requires `HEAD` to be it, a failure printing the same one line. It makes
+  `/workspace/.consola` `0700`, every time (the runner may have made it already,
+  at `0755`, for `agent-run.json`, and the host refuses a socket folder others
+  may open), writes `$CONSOLA_PASS_PUBLIC_KEY` to
+  `/workspace/.consola/pass-public-key.pem`, writes `$HOME/.codex/config.toml`
+  (`0600` in a `0700` `$HOME/.codex`) for a Codex session (`model_provider =
+  "consola_relay"`, `base_url = "<relay_url>/model/codex/v1"`,
+  `model_catalog_url = "<relay_url>/model/codex/v1/models"`, `wire_api =
+  "responses"`, `env_key = "CONSOLA_RELAY_TOKEN"`, `requires_openai_auth =
+  false`, `supports_websockets = false`, never calling `codex login` or reading
+  `OPENAI_API_KEY`), and then `exec`s `node /opt/consola/consola-host.mjs
   session … --cwd /workspace/repo --bind 0.0.0.0 --port 7420 --pass-public-key
   … --idle-minutes ${CONSOLA_SESSION_IDLE_MINUTES:-10} --follow-socket
   /workspace/.consola/host.sock`, with `--agent-run
@@ -2317,12 +2324,15 @@ own the same way.
   over, and its sessions are sealed instead.
 - **The `gh` wrapper**, `/usr/local/bin/gh` (POSIX `sh`), over the real `gh` in
   `/usr/local/lib/gh/gh`, which it runs by that absolute path, never itself.
-  With `GH_TOKEN` unset or empty and `$CONSOLA_GH_TOKEN_FILE` a readable file,
-  it exports `GH_TOKEN` from the file's first line, trimmed, for that call
-  alone; the token is never an argument, and the variable it reads it into is
-  unset before the real `gh` runs. Only an agent run's sandbox gets that
-  variable, and a runner gives it instead of `GH_TOKEN`, never both: a set
-  `GH_TOKEN` wins, and goes stale after its hour.
+  Whenever `CONSOLA_RELAY_URL` is non-empty it unsets `GH_TOKEN` and
+  `GITHUB_TOKEN` so `gh` never sends a token directly to `api.github.com`. When
+  `CONSOLA_RELAY_URL`, `CONSOLA_RELAY_TOKEN` and `CONSOLA_REPOSITORY` are all
+  non-empty, it derives the bare relay host (`host` or `host:port`), exports
+  `GH_HOST`, `GH_ENTERPRISE_TOKEN="$CONSOLA_RELAY_TOKEN"` and
+  `GH_REPO="${GH_REPO:-$CONSOLA_REPOSITORY}"`, rewrites `github.com` URLs and
+  `-R` / `--repo` targets to `GH_HOST` while preserving exact argument
+  boundaries, and unsets its temporary shell variables before running the real
+  `gh`. When `CONSOLA_RELAY_URL` is unset it runs the real `gh` unchanged.
 - **Tests** (`src/session/bundle.test.ts`) build the bundle, read its metafile (only
   Node's modules imported, no module of Cursor's harness's Node side or its SDK,
   Claude's SDK in,
@@ -2720,14 +2730,12 @@ must match another file's:
 
 The web app has no `.env`: it reaches the API on 3100. One value is shared:
 the runner's `CONSOLA_RUNNER_SECRET` is the API's `RUNNER_SECRET`. The runner
-holds no workspace's credential: each session's model key and git token come
-with its claim. The template is built on Consola's account
+holds no workspace's credential: each session's relay URL and relay token come
+with its claim, and the relay injects model keys and repository-narrowed GitHub
+tokens upstream. The template is built on Consola's account
 (`sandbox-template/README.md` records its id); rebuild it after changing the
-host's code or the template, and once from this host before a runner of the
-pool starts a session on it, since its start script reads the session's git
-token from the file the runner writes
-(`pnpm --filter @consola/host template:build`, "The bundle and the session
-template").
+host's code or the template (`pnpm --filter @consola/host template:build`,
+"The bundle and the session template").
 
 Then, from the repository root:
 
@@ -2735,8 +2743,8 @@ Then, from the repository root:
    `http://localhost:5175`). Sign in with Google and make a workspace.
 2. In its Settings, connect GitHub (an installation that covers the test
    repository), and enter the workspace's Anthropic key in Model keys: the
-   pool offers Claude only with one, and hands it to the runner with each
-   session, beside a git token it mints for the session's repository.
+   pool offers Claude only with one, and the relay resolves it and each
+   repository-narrowed git token from the API on the session's behalf.
 3. `pnpm exec turbo run build --filter=@consola/runner^...` once, then
    `node --env-file=apps/runner/.env apps/runner/src/main.ts --api-url http://127.0.0.1:3100`
    (`pnpm dev:cloud:all` does both). Its log on stderr says, as it starts,

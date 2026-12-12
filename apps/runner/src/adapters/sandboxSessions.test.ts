@@ -42,28 +42,20 @@ import { describe, expect, it } from 'vite-plus/test';
 import type { EndState } from '../core/leases.ts';
 import { effectLog } from '../core/log.ts';
 import type { RecordCopyLimits } from '../core/recordCopies.ts';
-import { GIT_TOKEN_FILE, MAX_LINE_BYTES } from '../core/runnerDecisions.ts';
+import { MAX_LINE_BYTES } from '../core/runnerDecisions.ts';
 import { makeSessionSecrets } from '../core/sessionSecrets.ts';
 import type { SessionSecrets } from '../core/sessionSecrets.ts';
 import type { CellApi } from './cellApi.ts';
 import { makeRecordCopier } from './recordCopies.ts';
 import type { RecordCopier } from './recordCopies.ts';
 import { makeSandboxSessions } from './sandboxSessions.ts';
-import { madeUpGitToken } from '../testing/gitTokens.ts';
+import { madeUpRelayToken } from '../testing/relayTokens.ts';
 import type { SandboxSessions } from './work.ts';
 
 const RUNNER_SECRET = 'runner-secret-sprocket-0123456789';
-const GIT_TOKEN = madeUpGitToken('claim');
-const FRESH_TOKEN = madeUpGitToken('fresh');
-/** The token a runner that went away wrote into its sandbox: not this runner's to scrub. */
-const OLD_TOKEN = madeUpGitToken('old');
-const ANTHROPIC_KEY = 'sk-ant-sprocket-0123';
-const OPENAI_KEY = 'sk-openai-sprocket-0123';
-/** The model key a claim brings, by its session's harness: the workspace's. */
-const MODEL_KEYS: Readonly<Record<Harness, string>> = { claude: ANTHROPIC_KEY, codex: OPENAI_KEY };
-const SECRET_VALUES = [GIT_TOKEN, FRESH_TOKEN, ANTHROPIC_KEY, OPENAI_KEY, RUNNER_SECRET];
-const TOKEN_NEXT = `${GIT_TOKEN_FILE}.next`;
-const TOKEN_MOVE = ['mv', '-f', TOKEN_NEXT, GIT_TOKEN_FILE];
+const RELAY_URL = 'https://relay.sprocket.test';
+const RELAY_TOKEN = madeUpRelayToken('claim');
+const SECRET_VALUES = [RELAY_TOKEN, RUNNER_SECRET];
 const REPOSITORY = 'sprocket/catalog-portal';
 const PEM = '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAsprocket\n-----END PUBLIC KEY-----\n';
 
@@ -79,37 +71,17 @@ const startOf = (
   passPublicKeyPem: PEM,
 });
 
-/** A time far ahead, in whole seconds: the sessions read no lease's or token's expiry. */
+/** A time far ahead, in whole seconds: the sessions read no lease's expiry. */
 const LATER = 4_102_444_800;
 
-/** The cell's claim of `start`: its harness's key and, with a repository, `gitToken`. */
-const claimOf = (start: SessionStart, gitToken = GIT_TOKEN): SessionClaim => ({
+/** The cell's claim of `start`: its session relay address and bearer token. */
+const claimOf = (start: SessionStart, relayToken = RELAY_TOKEN): SessionClaim => ({
   lease: 1,
   leaseExpiresAt: LATER,
   start,
-  modelKey: MODEL_KEYS[start.harness],
-  gitToken: start.repository === undefined ? null : { token: gitToken, expiresAt: LATER },
+  relay: { url: RELAY_URL, token: relayToken },
   takeover: null,
 });
-
-/**
- * `mv -f FROM TO`, as the template's shell runs it. The fake's files cannot be removed, so it
- * copies: `FROM` stays behind.
- */
-const fakeMv: FakeProgram = (child) => {
-  const [, force, from, to] = child.argv;
-  if (child.argv.length !== 4 || force !== '-f' || from === undefined || to === undefined) {
-    child.stderr('mv: usage\n');
-    return 2;
-  }
-  const content = child.files.read(from);
-  if (content === undefined) {
-    child.stderr(`mv: ${from}: No such file or directory\n`);
-    return 1;
-  }
-  child.files.write(to, content);
-  return 0;
-};
 
 /** What the sessions asked of a sandbox, in order: a file written, a command started, a stop, a renewal. */
 type SandboxEvent =
@@ -190,15 +162,15 @@ type SaidCall = {
 type Harnessed = {
   readonly fake: FakeProvider;
   readonly sessions: SandboxSessions;
-  /** What the runner scrubs, as the work holds it: a claim's key and token join it at `start`. */
+  /** What the runner scrubs, as the work holds it: a claim's relay token joins it at `start`. */
   readonly secrets: SessionSecrets;
-  /** As the work starts a claimed session: its key and token held first, then `start(claim)`. */
-  readonly start: (start: SessionStart, gitToken?: string) => Effect.Effect<void>;
-  /** As the work takes a claimed session over: its key and token held first, then `takeOver`. */
+  /** As the work starts a claimed session: its relay token held first, then `start(claim)`. */
+  readonly start: (start: SessionStart, relayToken?: string) => Effect.Effect<void>;
+  /** As the work takes a claimed session over: its relay token held first, then `takeOver`. */
   readonly takeOver: (
     start: SessionStart,
     takeover: Takeover,
-    gitToken?: string,
+    relayToken?: string,
   ) => Effect.Effect<void>;
   /**
    * The cell's stop of every session the test started or took over, all at once: a test's last
@@ -279,7 +251,7 @@ const endingAtTheirLifetime = (fake: FakeProvider): SandboxProvider => {
   };
 };
 
-/** Sessions over a fake provider with `programs` (and `mv`), saying into a queue a test reads. */
+/** Sessions over a fake provider with `programs`, saying into a queue a test reads. */
 const harness = Effect.fn('harness')(function* (
   options: {
     readonly fake?: FakeProviderOptions;
@@ -301,7 +273,6 @@ const harness = Effect.fn('harness')(function* (
   const fake = new FakeProvider({
     templates: { 'consola-session': {} },
     ...options.fake,
-    programs: { mv: fakeMv, ...options.fake?.programs },
   });
   const updates = yield* Queue.unbounded<SessionUpdate, Cause.Done>();
   const sent: SessionUpdate[] = [];
@@ -392,13 +363,10 @@ const harness = Effect.fn('harness')(function* (
   });
   /** Every session the test started or took over, for `stopAll`. */
   const claimed = new Set<string>();
-  /** As the work holds a claim: its key and token join the secrets before anything is read. */
-  const held = (start: SessionStart, gitToken: string): SessionClaim => {
-    const claim = claimOf(start, gitToken);
-    secrets.add(
-      start.sessionId,
-      claim.gitToken === null ? [claim.modelKey] : [claim.modelKey, claim.gitToken.token],
-    );
+  /** As the work holds a claim: its relay token joins the secrets before anything is read. */
+  const held = (start: SessionStart, relayToken: string): SessionClaim => {
+    const claim = claimOf(start, relayToken);
+    secrets.add(start.sessionId, [claim.relay.token]);
     claimed.add(start.sessionId);
     return claim;
   };
@@ -406,10 +374,10 @@ const harness = Effect.fn('harness')(function* (
     fake,
     sessions,
     secrets,
-    start: (start, gitToken = GIT_TOKEN) =>
-      Effect.suspend(() => sessions.start(held(start, gitToken))),
-    takeOver: (start, takeover, gitToken = GIT_TOKEN) =>
-      Effect.suspend(() => sessions.takeOver({ ...held(start, gitToken), takeover })),
+    start: (start, relayToken = RELAY_TOKEN) =>
+      Effect.suspend(() => sessions.start(held(start, relayToken))),
+    takeOver: (start, takeover, relayToken = RELAY_TOKEN) =>
+      Effect.suspend(() => sessions.takeOver({ ...held(start, relayToken), takeover })),
     stopAll: Effect.suspend(() =>
       Effect.forEach([...claimed], (sessionId) => sessions.stop(sessionId), {
         concurrency: 'unbounded',
@@ -459,8 +427,9 @@ const run = <A, E>(effect: Effect.Effect<A, E, Scope.Scope>) =>
   Effect.runPromise(Effect.scoped(effect));
 
 /**
- * Nothing secret was said to the cell, logged or recorded, or put on a command line in a sandbox
- * or in its variables but as its harness's own key; and the cell would read every call.
+ * Nothing secret was said to the cell, logged or recorded, or put on a command line in a sandbox,
+ * and no runner secret or upstream credential variable reached a sandbox; and the cell would read
+ * every call.
  */
 const expectNoSecret = (h: Harnessed) => {
   const said = JSON.stringify({ said: h.said, logged: h.loggedText(), recorded: h.recorded() });
@@ -470,9 +439,16 @@ const expectNoSecret = (h: Harnessed) => {
   );
   for (const secret of SECRET_VALUES) expect(commandLines).not.toContain(secret);
   for (const sandbox of h.fake.sandboxes) {
-    const variables = JSON.stringify(sandbox.env);
-    for (const token of [GIT_TOKEN, FRESH_TOKEN, RUNNER_SECRET]) {
-      expect(variables).not.toContain(token);
+    expect(JSON.stringify(sandbox.env)).not.toContain(RUNNER_SECRET);
+    for (const name of [
+      'ANTHROPIC_API_KEY',
+      'OPENAI_API_KEY',
+      'GIT_TOKEN',
+      'GH_TOKEN',
+      'CONSOLA_GIT_TOKEN_FILE',
+      'CONSOLA_GH_TOKEN_FILE',
+    ]) {
+      expect(sandbox.env).not.toHaveProperty(name);
     }
   }
   expect(h.unreadable).toEqual([]);
@@ -499,7 +475,7 @@ const finalsOf = (sent: readonly SessionUpdate[], sessionId: string) =>
   );
 
 describe('makeSandboxSessions', () => {
-  it("creates the sandbox from the session template with the session's variables, the claim's model key alone, no token, and its ports locked", () =>
+  it("creates the sandbox from the session template with the session's variables, its relay routing, no upstream credentials, and its ports locked", () =>
     run(
       Effect.gen(function* () {
         const h = yield* harness({
@@ -517,15 +493,24 @@ describe('makeSandboxSessions', () => {
           CONSOLA_REPOSITORY: REPOSITORY,
           CONSOLA_PASS_PUBLIC_KEY: PEM,
           CONSOLA_SESSION_IDLE_MINUTES: '10',
-          CONSOLA_GIT_TOKEN_FILE: '/workspace/.consola/git-token',
-          ANTHROPIC_API_KEY: ANTHROPIC_KEY,
+          CONSOLA_RELAY_URL: RELAY_URL,
+          CONSOLA_RELAY_TOKEN: RELAY_TOKEN,
+          ANTHROPIC_BASE_URL: `${RELAY_URL}/model/claude`,
+          ANTHROPIC_AUTH_TOKEN: RELAY_TOKEN,
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
         });
-        for (const name of ['OPENAI_API_KEY', 'GIT_TOKEN', 'GH_TOKEN', 'CONSOLA_GH_TOKEN_FILE']) {
+        for (const name of [
+          'ANTHROPIC_API_KEY',
+          'OPENAI_API_KEY',
+          'GIT_TOKEN',
+          'GH_TOKEN',
+          'CONSOLA_GIT_TOKEN_FILE',
+          'CONSOLA_GH_TOKEN_FILE',
+        ]) {
           expect(sandbox?.env).not.toHaveProperty(name);
         }
-        // The token goes to its file, by a command that names no token, before the start script.
+        // Only the start script runs: no git-token file or move command.
         expect(sandbox?.commands.map((command) => command.argv)).toEqual([
-          TOKEN_MOVE,
           ['consola-session-start'],
         ]);
         yield* h.stopAll;
@@ -533,7 +518,7 @@ describe('makeSandboxSessions', () => {
       }),
     ));
 
-  it('gives a codex session the OpenAI key and not the Anthropic one', () =>
+  it('gives a codex session its relay variables without OpenAI or Claude model variables', () =>
     run(
       Effect.gen(function* () {
         const h = yield* harness({
@@ -542,9 +527,19 @@ describe('makeSandboxSessions', () => {
         yield* h.start(startOf('session-acme-codex', { harness: 'codex' }));
         yield* h.next;
         const env = h.fake.sandboxes[0]?.env ?? {};
-        expect(env.OPENAI_API_KEY).toBe(OPENAI_KEY);
-        expect(env).not.toHaveProperty('ANTHROPIC_API_KEY');
+        expect(env.CONSOLA_RELAY_URL).toBe(RELAY_URL);
+        expect(env.CONSOLA_RELAY_TOKEN).toBe(RELAY_TOKEN);
+        for (const name of [
+          'OPENAI_API_KEY',
+          'ANTHROPIC_API_KEY',
+          'ANTHROPIC_BASE_URL',
+          'ANTHROPIC_AUTH_TOKEN',
+          'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC',
+        ]) {
+          expect(env).not.toHaveProperty(name);
+        }
         yield* h.stopAll;
+        expectNoSecret(h);
       }),
     ));
 
@@ -701,7 +696,7 @@ describe('makeSandboxSessions', () => {
               'consola-session-start': async (child) => {
                 child.stdout(line({ type: 'ready', port: 4100 }));
                 child.stdout(
-                  line({ type: 'title', title: `Push with ${GIT_TOKEN} (${ANTHROPIC_KEY})` }),
+                  line({ type: 'title', title: `Push with ${RELAY_TOKEN} (${RUNNER_SECRET})` }),
                 );
                 await child.killed;
               },
@@ -796,21 +791,18 @@ describe('makeSandboxSessions', () => {
     ),
   );
 
-  it("takes the git token and the API keys out of a failure's message before the cell hears it", () =>
+  it("takes the relay token and runner secret out of a failure's message before the cell hears it", () =>
     run(
       Effect.gen(function* () {
         const h = yield* harness({
           fake: {
-            failCreate: () =>
-              `cannot clone https://x-access-token:${GIT_TOKEN}@github.com/${REPOSITORY} (${ANTHROPIC_KEY})`,
+            failCreate: () => `cannot reach ${RELAY_URL} with ${RELAY_TOKEN} (${RUNNER_SECRET})`,
           },
         });
         yield* h.start(startOf('session-acme-7'));
         const failed = yield* h.next;
         expect(failed.status).toBe('failed');
-        expect(failed.error).toBe(
-          `cannot clone https://x-access-token:[redacted]@github.com/${REPOSITORY} ([redacted])`,
-        );
+        expect(failed.error).toBe(`cannot reach ${RELAY_URL} with [redacted] ([redacted])`);
         expectNoSecret(h);
       }),
     ));
@@ -822,7 +814,7 @@ describe('makeSandboxSessions', () => {
           fake: {
             programs: {
               'consola-session-start': (child) => {
-                child.stderr(`fatal: could not read from https://github.com (${GIT_TOKEN})\n`);
+                child.stderr(`fatal: could not read from ${RELAY_URL} (${RELAY_TOKEN})\n`);
                 child.stdout(
                   line({ type: 'exit', reason: 'clone-failed', message: 'Repository not found' }),
                 );
@@ -982,7 +974,7 @@ describe('makeSandboxSessions', () => {
               'consola-session-start': (child) => {
                 child.stderr('consola-host: warning: turns in /workspace/repo load…\n');
                 child.stderr(
-                  `consola-host: Cannot listen on 0.0.0.0:7420: EADDRINUSE (${GIT_TOKEN}).\n`,
+                  `consola-host: Cannot listen on 0.0.0.0:7420: EADDRINUSE (${RELAY_TOKEN}).\n`,
                 );
                 return 1;
               },
@@ -1013,7 +1005,7 @@ describe('makeSandboxSessions', () => {
               return {
                 ...sandbox,
                 exposePort: async () => {
-                  throw new SandboxError('provider', `no route to port (token ${GIT_TOKEN})`);
+                  throw new SandboxError('provider', `no route to port (token ${RELAY_TOKEN})`);
                 },
               };
             },
@@ -1118,7 +1110,6 @@ describe('makeSandboxSessions', () => {
         ...byId(fake),
         create: async (options) => {
           const sandbox = await fake.create(options);
-          // The start script alone: the token's file is put in place first.
           return {
             ...sandbox,
             start: (command) =>
@@ -1203,7 +1194,7 @@ describe('makeSandboxSessions', () => {
                   if (stops <= 2) {
                     throw new SandboxError(
                       'provider',
-                      `E2B: kill failed (token ${GIT_TOKEN}) at https://api.e2b.test/sandboxes/kill?token=e2b-call-0123456789`,
+                      `E2B: kill failed (token ${RELAY_TOKEN}) at https://api.e2b.test/sandboxes/kill?token=e2b-call-0123456789`,
                     );
                   }
                   await sandbox.stop();
@@ -1411,7 +1402,7 @@ describe('makeSandboxSessions', () => {
             keepAlive: {
               renew: async () => {
                 asked += 1;
-                throw new SandboxError('provider', `E2B: rate limited (token ${GIT_TOKEN})`);
+                throw new SandboxError('provider', `E2B: rate limited (token ${RELAY_TOKEN})`);
               },
             },
           }),
@@ -1667,208 +1658,6 @@ describe('makeSandboxSessions, from a claim', () => {
       }),
     ));
 
-  it("writes the claim's git token to its file before the start script runs, by a command that names no token", () =>
-    run(
-      Effect.gen(function* () {
-        const seen: Array<string | undefined> = [];
-        const h = yield* harness({
-          fake: {
-            programs: {
-              'consola-session-start': async (child) => {
-                seen.push(child.files.readText(GIT_TOKEN_FILE));
-                child.stdout(line({ type: 'ready', port: 4100 }));
-                await child.killed;
-              },
-            },
-          },
-        });
-        yield* h.start(startOf('session-acme-token'));
-        expect(yield* h.next).toMatchObject({ status: 'running' });
-        expect(seen).toEqual([`${GIT_TOKEN}\n`]);
-        expect(writesAndCommands(h)).toEqual([
-          ['write', TOKEN_NEXT, `${GIT_TOKEN}\n`],
-          ['start', TOKEN_MOVE.join(' ')],
-          ['start', 'consola-session-start'],
-        ]);
-        const env = h.fake.sandboxes[0]?.env ?? {};
-        expect(env.CONSOLA_GIT_TOKEN_FILE).toBe(GIT_TOKEN_FILE);
-        expect(env.ANTHROPIC_API_KEY).toBe(ANTHROPIC_KEY);
-        expect(Object.values(env)).not.toContain(GIT_TOKEN);
-        yield* h.stopAll;
-        expectNoSecret(h);
-      }),
-    ));
-
-  it('writes a fresh token over the file the same way, the newest last', () =>
-    run(
-      Effect.gen(function* () {
-        const h = yield* harness({
-          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
-        });
-        yield* h.start(startOf('session-acme-fresh'));
-        expect(yield* h.next).toMatchObject({ status: 'running' });
-        // As the work does: held first, then written.
-        h.secrets.add('session-acme-fresh', [FRESH_TOKEN]);
-        yield* h.sessions.writeGitToken('session-acme-fresh', FRESH_TOKEN);
-        expect(h.fake.sandboxes[0]?.files.readText(GIT_TOKEN_FILE)).toBe(`${FRESH_TOKEN}\n`);
-        expect(writesAndCommands(h)).toEqual([
-          ['write', TOKEN_NEXT, `${GIT_TOKEN}\n`],
-          ['start', TOKEN_MOVE.join(' ')],
-          ['start', 'consola-session-start'],
-          ['write', TOKEN_NEXT, `${FRESH_TOKEN}\n`],
-          ['start', TOKEN_MOVE.join(' ')],
-        ]);
-        yield* h.stopAll;
-        expectNoSecret(h);
-      }),
-    ));
-
-  it('writes no token file for a session with no repository, a fresh token included', () =>
-    run(
-      Effect.gen(function* () {
-        const h = yield* harness({
-          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
-        });
-        const { repository: _repository, ...withNone } = startOf('session-acme-none');
-        yield* h.start(withNone);
-        expect(yield* h.next).toMatchObject({ status: 'running' });
-        yield* h.sessions.writeGitToken('session-acme-none', FRESH_TOKEN);
-        expect(writesAndCommands(h)).toEqual([['start', 'consola-session-start']]);
-        expect(h.fake.sandboxes[0]?.files.paths()).toEqual([]);
-        expect(h.fake.sandboxes[0]?.env).not.toHaveProperty('CONSOLA_GIT_TOKEN_FILE');
-        yield* h.stopAll;
-        expectNoSecret(h);
-      }),
-    ));
-
-  it.each<[string, Pick<Parameters<typeof harness>[0] & object, 'fake' | 'provider'>, string[][]]>([
-    [
-      'its file cannot be written',
-      {
-        fake: { programs: { 'consola-session-start': readyUntilStopped() } },
-        provider: (fake) => ({
-          ...byId(fake),
-          create: async (options) => {
-            const sandbox = await fake.create(options);
-            return {
-              ...sandbox,
-              writeFile: async (path) => {
-                throw new Error(`No room for ${path} (${GIT_TOKEN})`);
-              },
-            };
-          },
-        }),
-      },
-      [],
-    ],
-    [
-      'the file it was written to cannot be moved into place',
-      { fake: { programs: { 'consola-session-start': readyUntilStopped(), mv: () => 1 } } },
-      [TOKEN_MOVE],
-    ],
-  ])(
-    'fails the session, and stops its sandbox, when its git token cannot be put in place: %s',
-    (_case, options, commands) =>
-      run(
-        Effect.gen(function* () {
-          const h = yield* harness(options);
-          yield* h.start(startOf('session-acme-no-token'));
-          const failed = yield* h.next;
-          expect(failed).toMatchObject({ sessionId: 'session-acme-no-token', status: 'failed' });
-          expect(failed.error).toMatch(
-            /^The session's git token could not be written into the sandbox: /,
-          );
-          yield* h.untilEnded('session-acme-no-token');
-          expect(h.fake.sandboxes[0]?.state).toBe('stopped');
-          // The start script never ran.
-          expect(h.fake.sandboxes[0]?.commands.map((command) => command.argv)).toEqual(commands);
-          expect(finalsOf(h.sent, 'session-acme-no-token')).toHaveLength(1);
-          expectNoSecret(h);
-        }),
-      ),
-  );
-
-  it("fails the session, and stops its sandbox, when its git token's write never answers, and starts nothing", () =>
-    run(
-      Effect.gen(function* () {
-        const h = yield* harness({
-          callTimeout: Duration.millis(300),
-          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
-          provider: (fake) => ({
-            ...byId(fake),
-            create: async (options) => {
-              const sandbox = await fake.create(options);
-              return {
-                ...sandbox,
-                writeFile: (path, content) =>
-                  path === TOKEN_NEXT
-                    ? new Promise<void>(() => undefined)
-                    : sandbox.writeFile(path, content),
-              };
-            },
-          }),
-        });
-        yield* h.start(startOf('session-acme-token-hangs'));
-        expect(yield* h.next).toEqual({
-          type: 'session.update',
-          sessionId: 'session-acme-token-hangs',
-          status: 'failed',
-          error: "The session's git token could not be written into the sandbox within 0.3 s.",
-        });
-        yield* h.untilEnded('session-acme-token-hangs');
-        expect(h.fake.sandboxes[0]?.state).toBe('stopped');
-        // Neither moved into place nor the start script run.
-        expect(h.fake.sandboxes[0]?.commands).toEqual([]);
-        expectNoSecret(h);
-      }),
-    ));
-
-  it('logs a fresh token that could not be written, never quoting it, and the session runs on', () =>
-    run(
-      Effect.gen(function* () {
-        const h = yield* harness({
-          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
-          provider: (fake) => ({
-            ...byId(fake),
-            create: async (options) => {
-              const sandbox = await fake.create(options);
-              return {
-                ...sandbox,
-                writeFile: async (path, content) => {
-                  const text = new TextDecoder().decode(content);
-                  if (text.includes(FRESH_TOKEN)) throw new Error(`No room for ${text.trim()}`);
-                  await sandbox.writeFile(path, content);
-                },
-              };
-            },
-          }),
-        });
-        const sessionId = 'session-acme-fresh-fails';
-        yield* h.start(startOf(sessionId));
-        expect(yield* h.next).toMatchObject({ status: 'running' });
-        h.secrets.add(sessionId, [FRESH_TOKEN]);
-        yield* h.sessions.writeGitToken(sessionId, FRESH_TOKEN);
-        expect(h.logged).toContainEqual(
-          expect.stringMatching(
-            /^session session-acme-fresh-fails: its fresh git token was not written: The session's git token could not be written into the sandbox: .*No room for \[redacted\]$/,
-          ),
-        );
-        // The session runs on, its file holding the token before, and nothing was moved.
-        yield* Effect.sleep(Duration.millis(100));
-        expect(finalsOf(h.sent, sessionId)).toEqual([]);
-        expect(h.fake.sandboxes[0]?.state).toBe('running');
-        expect(h.fake.sandboxes[0]?.files.readText(GIT_TOKEN_FILE)).toBe(`${GIT_TOKEN}\n`);
-        expect(
-          h.fake.sandboxes[0]?.commands.filter((command) => command.argv[0] === 'mv'),
-        ).toHaveLength(1);
-        yield* h.stopAll;
-        expect(finalsOf(h.sent, sessionId)).toEqual([
-          { type: 'session.update', sessionId, status: 'stopped' },
-        ]);
-        expectNoSecret(h);
-      }),
-    ));
-
   it("lets an abandoned session go: reads it no more, renews and stops nothing, says no end, lets go of its command and drops its record's copy", () =>
     run(
       Effect.gen(function* () {
@@ -2103,7 +1892,7 @@ describe('makeSandboxSessions, when its command handle fails', () => {
     ));
 });
 
-describe('makeSandboxSessions, when a stop, an abandon or a token comes around a start', () => {
+describe('makeSandboxSessions, when a stop or an abandon comes around a start', () => {
   it('makes no sandbox for a session stopped before its start began, and says it failed', () =>
     run(
       Effect.gen(function* () {
@@ -2226,63 +2015,7 @@ describe('makeSandboxSessions, when a stop, an abandon or a token comes around a
       }),
     ));
 
-  it("asks nothing more of an abandoned session's sandbox: a token under way is not moved into place, and a fresh one waiting behind it is not written", () =>
-    run(
-      Effect.gen(function* () {
-        const written = gate();
-        let writing = false;
-        const h = yield* harness({
-          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
-          provider: (fake) => ({
-            ...byId(fake),
-            create: async (options) => {
-              const sandbox = await fake.create(options);
-              return {
-                ...sandbox,
-                // The first write (the claim's token) waits for the test.
-                writeFile: async (path, content) => {
-                  if (!writing) {
-                    writing = true;
-                    await written.opened;
-                  }
-                  await sandbox.writeFile(path, content);
-                },
-              };
-            },
-          }),
-        });
-        const sessionId = 'session-acme-lost-writing';
-        yield* h.start(startOf(sessionId));
-        yield* until(() => writing, "the start's write");
-        // A fresh token waits behind the start's write, as a renewal's would.
-        h.secrets.add(sessionId, [FRESH_TOKEN]);
-        const fresh = yield* h.sessions
-          .writeGitToken(sessionId, FRESH_TOKEN)
-          .pipe(Effect.forkChild);
-        yield* Effect.sleep(Duration.millis(50));
-        yield* h.sessions.abandon(sessionId);
-        written.open();
-        yield* Fiber.join(fresh);
-        yield* Effect.sleep(Duration.millis(200));
-        // The write under way finished, and nothing followed it: no move, no fresh write, no
-        // start script, no stop.
-        expect(writesAndCommands(h)).toEqual([['write', TOKEN_NEXT, `${GIT_TOKEN}\n`]]);
-        expect(h.fake.sandboxes[0]?.files.paths()).toEqual([TOKEN_NEXT]);
-        expect(h.events.some((event) => event.kind === 'stop')).toBe(false);
-        expect(h.fake.sandboxes[0]?.state).toBe('running');
-        expect(h.said).toEqual([
-          {
-            sessionId,
-            update: { type: 'session.update', sessionId },
-            sandboxId: 'fake-1',
-          },
-        ]);
-        expect(h.logged.some((logged) => logged.includes('wrote a fresh git token'))).toBe(false);
-        expectNoSecret(h);
-      }),
-    ));
-
-  it("writes no more of an abandoned agent run's files than the batch under way, and no token", () =>
+  it("writes no more of an abandoned agent run's files than the batch under way", () =>
     run(
       Effect.gen(function* () {
         const written = gate();
@@ -2323,105 +2056,9 @@ describe('makeSandboxSessions, when a stop, an abandon or a token comes around a
         yield* Effect.sleep(Duration.millis(200));
         const writes = writesAndCommands(h);
         expect(writes).toHaveLength(8);
-        expect(writes.every(([kind, path]) => kind === 'write' && path !== TOKEN_NEXT)).toBe(true);
+        expect(writes.every(([kind]) => kind === 'write')).toBe(true);
         expect(h.fake.sandboxes[0]?.state).toBe('running');
         expect(h.events.some((event) => event.kind === 'stop')).toBe(false);
-      }),
-    ));
-
-  it.each([
-    ['before its start began', false],
-    ['while its sandbox was being made', true],
-  ])('writes the newest token a session was given %s, not its claim’s', (_case, whileMaking) =>
-    run(
-      Effect.gen(function* () {
-        const made = gate();
-        const asked = { value: false };
-        const seen: Array<string | undefined> = [];
-        const h = yield* harness({
-          fake: {
-            programs: {
-              'consola-session-start': async (child) => {
-                seen.push(child.files.readText(GIT_TOKEN_FILE));
-                child.stdout(line({ type: 'ready', port: 4100 }));
-                await child.killed;
-              },
-            },
-          },
-          provider: creatingWhen(made, asked),
-        });
-        const sessionId = 'session-acme-newest';
-        h.secrets.add(sessionId, [FRESH_TOKEN]);
-        if (whileMaking) {
-          yield* h.start(startOf(sessionId));
-          yield* until(() => asked.value, 'the create');
-          yield* h.sessions.writeGitToken(sessionId, FRESH_TOKEN);
-        } else {
-          yield* h.sessions.writeGitToken(sessionId, FRESH_TOKEN);
-          yield* h.start(startOf(sessionId));
-        }
-        made.open();
-        expect(yield* h.next).toMatchObject({ status: 'running' });
-        expect(seen).toEqual([`${FRESH_TOKEN}\n`]);
-        expect(writesAndCommands(h)).toEqual([
-          ['write', TOKEN_NEXT, `${FRESH_TOKEN}\n`],
-          ['start', TOKEN_MOVE.join(' ')],
-          ['start', 'consola-session-start'],
-        ]);
-        yield* h.stopAll;
-        expectNoSecret(h);
-      }),
-    ),
-  );
-
-  it("lands a token given while the start writes its own last, after the start's", () =>
-    run(
-      Effect.gen(function* () {
-        const written = gate();
-        let writing = false;
-        const h = yield* harness({
-          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
-          provider: (fake) => ({
-            ...byId(fake),
-            create: async (options) => {
-              const sandbox = await fake.create(options);
-              return {
-                ...sandbox,
-                // The first write (the claim's token) waits for the test.
-                writeFile: async (path, content) => {
-                  if (!writing) {
-                    writing = true;
-                    await written.opened;
-                  }
-                  await sandbox.writeFile(path, content);
-                },
-              };
-            },
-          }),
-        });
-        const sessionId = 'session-acme-overlap';
-        yield* h.start(startOf(sessionId));
-        yield* until(() => writing, "the start's write");
-        h.secrets.add(sessionId, [FRESH_TOKEN]);
-        const fresh = yield* h.sessions
-          .writeGitToken(sessionId, FRESH_TOKEN)
-          .pipe(Effect.forkChild);
-        yield* Effect.sleep(Duration.millis(50));
-        written.open();
-        yield* Fiber.join(fresh);
-        expect(yield* h.next).toMatchObject({ status: 'running' });
-        expect(h.fake.sandboxes[0]?.files.readText(GIT_TOKEN_FILE)).toBe(`${FRESH_TOKEN}\n`);
-        const tokenSteps = writesAndCommands(h).filter(
-          ([kind, what]) => kind === 'write' || what === TOKEN_MOVE.join(' '),
-        );
-        expect(tokenSteps).toEqual([
-          ['write', TOKEN_NEXT, `${GIT_TOKEN}\n`],
-          ['start', TOKEN_MOVE.join(' ')],
-          ['write', TOKEN_NEXT, `${FRESH_TOKEN}\n`],
-          ['start', TOKEN_MOVE.join(' ')],
-        ]);
-        yield* h.stopAll;
-        expectNoSecret(h);
       }),
     ));
 });
@@ -2443,7 +2080,7 @@ describe('makeSandboxSessions, for an agent run', () => {
     agentRun: AGENT_RUN,
   });
 
-  it("writes the run's files, the run itself and the token's file before its start script runs, and gives it the run's variables, no token", () =>
+  it("writes the run's files and the run itself before its start script runs, and gives it the run's variables with no git token file", () =>
     run(
       Effect.gen(function* () {
         const seen: Record<string, string | undefined> = {};
@@ -2455,7 +2092,6 @@ describe('makeSandboxSessions, for an agent run', () => {
                   '/workspace/factory/factory.yml',
                   '/workspace/factory/agents/reviewer.md',
                   '/workspace/.consola/agent-run.json',
-                  GIT_TOKEN_FILE,
                 ]) {
                   seen[path] = child.files.readText(path);
                 }
@@ -2471,25 +2107,29 @@ describe('makeSandboxSessions, for an agent run', () => {
           '/workspace/factory/factory.yml': 'automations: {}\n',
           '/workspace/factory/agents/reviewer.md': '# Reviewer\n',
           '/workspace/.consola/agent-run.json': AGENT_RUN_JSON,
-          [GIT_TOKEN_FILE]: `${GIT_TOKEN}\n`,
         });
         const env = h.fake.sandboxes[0]?.env ?? {};
         expect(env).toMatchObject({
           CONSOLA_AGENT_RUN: '/workspace/.consola/agent-run.json',
           CONSOLA_CHECKOUT_REF: 'refs/pull/12/head',
           CONSOLA_CHECKOUT_SHA: 'b'.repeat(40),
-          // `gh` and git read the token from its file, which a fresh token replaces.
-          CONSOLA_GIT_TOKEN_FILE: GIT_TOKEN_FILE,
-          CONSOLA_GH_TOKEN_FILE: GIT_TOKEN_FILE,
+          CONSOLA_RELAY_URL: RELAY_URL,
+          CONSOLA_RELAY_TOKEN: RELAY_TOKEN,
+          ANTHROPIC_BASE_URL: `${RELAY_URL}/model/claude`,
+          ANTHROPIC_AUTH_TOKEN: RELAY_TOKEN,
         });
-        expect(env).not.toHaveProperty('GIT_TOKEN');
-        expect(env).not.toHaveProperty('GH_TOKEN');
+        for (const name of [
+          'GIT_TOKEN',
+          'GH_TOKEN',
+          'CONSOLA_GIT_TOKEN_FILE',
+          'CONSOLA_GH_TOKEN_FILE',
+        ]) {
+          expect(env).not.toHaveProperty(name);
+        }
         expect(writesAndCommands(h)).toEqual([
           ['write', '/workspace/factory/factory.yml', 'automations: {}\n'],
           ['write', '/workspace/factory/agents/reviewer.md', '# Reviewer\n'],
           ['write', '/workspace/.consola/agent-run.json', AGENT_RUN_JSON],
-          ['write', TOKEN_NEXT, `${GIT_TOKEN}\n`],
-          ['start', TOKEN_MOVE.join(' ')],
           ['start', 'consola-session-start'],
         ]);
         yield* h.stopAll;
@@ -2497,7 +2137,7 @@ describe('makeSandboxSessions, for an agent run', () => {
       }),
     ));
 
-  it('starts an agent run with no repository with no git token at all, neither a variable nor a file', () =>
+  it('starts an agent run with no repository with no repository variable or git token file', () =>
     run(
       Effect.gen(function* () {
         const seen: Record<string, string | undefined> = {};
@@ -2527,18 +2167,20 @@ describe('makeSandboxSessions, for an agent run', () => {
           'CONSOLA_GIT_TOKEN_FILE',
           'CONSOLA_GH_TOKEN_FILE',
           'CONSOLA_CHECKOUT_REF',
+          'ANTHROPIC_API_KEY',
+          'OPENAI_API_KEY',
         ]) {
           expect(env).not.toHaveProperty(name);
         }
-        // Its agents can push nowhere: no token file, and no command but the start script.
-        expect(h.fake.sandboxes[0]?.files.paths()).not.toContain(GIT_TOKEN_FILE);
-        expect(h.fake.sandboxes[0]?.files.paths()).not.toContain(TOKEN_NEXT);
         expect(h.fake.sandboxes[0]?.commands.map((command) => command.argv)).toEqual([
           ['consola-session-start'],
         ]);
         expect(env).toMatchObject({
           CONSOLA_AGENT_RUN: '/workspace/.consola/agent-run.json',
-          ANTHROPIC_API_KEY: ANTHROPIC_KEY,
+          CONSOLA_RELAY_URL: RELAY_URL,
+          CONSOLA_RELAY_TOKEN: RELAY_TOKEN,
+          ANTHROPIC_BASE_URL: `${RELAY_URL}/model/claude`,
+          ANTHROPIC_AUTH_TOKEN: RELAY_TOKEN,
         });
         expect(h.logged).toContain('session session-run-norepo: starting (claude, no repository)');
         yield* h.stopAll;
@@ -2576,7 +2218,7 @@ describe('makeSandboxSessions, for an agent run', () => {
               return {
                 ...sandbox,
                 writeFile: async (path) => {
-                  throw new Error(`No room for ${path} (${GIT_TOKEN})`);
+                  throw new Error(`No room for ${path} (${RELAY_TOKEN})`);
                 },
               };
             },
@@ -2609,7 +2251,7 @@ describe('makeSandboxSessions, for an agent run', () => {
                   line({
                     type: 'agent-run',
                     state: 'done',
-                    summary: `Posted the review with ${GIT_TOKEN}.`,
+                    summary: `Posted the review with ${RELAY_TOKEN}.`,
                     agents: [{ id: 'thread-2', agent: 'reviewer', status: 'done' }],
                   }),
                 );
@@ -2640,7 +2282,7 @@ describe('makeSandboxSessions, for an agent run', () => {
       }),
     ));
 
-  it("writes nothing but the token's file into the sandbox of an ordinary session", () =>
+  it('writes nothing into the sandbox of an ordinary session', () =>
     run(
       Effect.gen(function* () {
         const h = yield* harness({
@@ -2648,8 +2290,7 @@ describe('makeSandboxSessions, for an agent run', () => {
         });
         yield* h.start(startOf('session-acme-plain'));
         yield* h.next;
-        // The fake's `mv` copies, so the file the token was written to stays beside it.
-        expect(h.fake.sandboxes[0]?.files.paths()).toEqual([GIT_TOKEN_FILE, TOKEN_NEXT]);
+        expect(h.fake.sandboxes[0]?.files.paths()).toEqual([]);
         expect(h.fake.sandboxes[0]?.env).not.toHaveProperty('CONSOLA_AGENT_RUN');
         yield* h.stopAll;
       }),
@@ -2743,7 +2384,7 @@ describe("makeSandboxSessions: each session's record", () => {
     ],
     [
       'is not JSON, never quoting it',
-      `{"type":"record-event","event":{"text":"${GIT_TOKEN}\n`,
+      `{"type":"record-event","event":{"text":"${RELAY_TOKEN}\n`,
       /^session session-acme-gap: a line of its record could not be read \(it is not JSON\): /,
     ],
     [
@@ -2956,7 +2597,7 @@ describe("makeSandboxSessions: each session's record", () => {
       }),
     ));
 
-  it("takes the runner's secrets, and the session's own key and token, out of the record's head, events and app documents, as out of every line", () =>
+  it("takes the runner's secrets, and the session's own relay token, out of the record's head, events and app documents, as out of every line", () =>
     run(
       Effect.gen(function* () {
         const h = yield* harness({
@@ -2966,13 +2607,13 @@ describe("makeSandboxSessions: each session's record", () => {
                 const id = child.env.CONSOLA_SESSION_ID ?? '';
                 child.stdout(line({ type: 'ready', port: 4100 }));
                 const head = recordHead(id);
-                child.stdout(line({ ...head, head: { ...head.head, note: GIT_TOKEN } }));
+                child.stdout(line({ ...head, head: { ...head.head, note: RELAY_TOKEN } }));
                 child.stdout(
                   line({
                     type: 'record-event',
                     event: {
                       n: 1,
-                      output: `GIT_TOKEN=${GIT_TOKEN} ${encodeURIComponent(ANTHROPIC_KEY)}`,
+                      output: `CONSOLA_RELAY_TOKEN=${RELAY_TOKEN} ${encodeURIComponent(RUNNER_SECRET)}`,
                     },
                   }),
                 );
@@ -2997,7 +2638,7 @@ describe("makeSandboxSessions: each session's record", () => {
         yield* h.start(startOf('session-acme-leak'));
         yield* h.untilEnded('session-acme-leak');
         expect(yield* recordOf(h, 'session-acme-leak')).toMatchObject({
-          events: [{ n: 1, output: 'GIT_TOKEN=[redacted] [redacted]' }],
+          events: [{ n: 1, output: 'CONSOLA_RELAY_TOKEN=[redacted] [redacted]' }],
           appDocuments: [{ attachmentId: 'doc-[redacted]' }],
           cutOff: null,
         });
@@ -3144,16 +2785,13 @@ describe('makeSandboxSessions, taking a session over', () => {
           hostUrl: `https://4100-${sandboxId}.fake-sandbox.test`,
           hostHeaders: { [FAKE_PORT_HEADER]: fakePortToken(sandboxId) },
         });
-        // Its lifetime renewed before anything ran in it, then its claim's token written over the
-        // file as a fresh one is (the cell minted it at the claim), then the follow: no start
-        // script, and no update naming the sandbox (the cell has its id).
+        // Its lifetime renewed before anything ran in it, then the follow: no start script, no
+        // files written, and no update naming the sandbox (the cell has its id).
         expect(h.events).toEqual([
           { kind: 'renew', sandboxId },
-          { kind: 'write', sandboxId, path: TOKEN_NEXT, text: `${GIT_TOKEN}\n` },
-          { kind: 'start', sandboxId, argv: TOKEN_MOVE },
           { kind: 'start', sandboxId, argv: ['consola-session-follow'] },
         ]);
-        expect(h.fake.sandboxes[0]?.files.readText(GIT_TOKEN_FILE)).toBe(`${GIT_TOKEN}\n`);
+        expect(h.fake.sandboxes[0]?.files.paths()).toEqual([]);
         expect(h.fake.sandboxes[0]?.remainingSeconds).toBe(600);
         expect(follow.from.map((text) => JSON.parse(text) as unknown)).toEqual([POINT]);
         // The log says when it holds the session: once its host said ready.
@@ -3172,9 +2810,6 @@ describe('makeSandboxSessions, taking a session over', () => {
           sequence: 3,
           part: { events: [storedEvent(6)], appDocuments: [] },
         });
-        // A fresh token from a renewal is written as it comes.
-        yield* h.sessions.writeGitToken('session-acme-taken', FRESH_TOKEN);
-        expect(h.fake.sandboxes[0]?.files.readText(GIT_TOKEN_FILE)).toBe(`${FRESH_TOKEN}\n`);
         yield* h.stopAll;
         expect(finalsOf(h.sent, 'session-acme-taken')).toEqual([
           { type: 'session.update', sessionId: 'session-acme-taken', status: 'stopped' },
@@ -3186,127 +2821,32 @@ describe('makeSandboxSessions, taking a session over', () => {
       }),
     ));
 
-  it("puts its claim's git token over the token the runner before wrote, before its follow starts, and scrubs it", () =>
+  it("scrubs its claim's relay token from a taken-over session's lines and writes no file into the sandbox", () =>
     run(
       Effect.gen(function* () {
-        const seen: Array<string | undefined> = [];
         const h = yield* harness({
           fake: {
             programs: {
               'consola-session-follow': async (child) => {
-                seen.push(child.files.readText(GIT_TOKEN_FILE));
                 child.stdout(line({ type: 'ready', port: 4100 }));
-                // A line that quotes it, as git's own output might.
-                child.stdout(line({ type: 'title', title: `cloned with ${GIT_TOKEN}` }));
+                child.stdout(line({ type: 'title', title: `relayed with ${RELAY_TOKEN}` }));
                 await child.killed;
               },
             },
           },
         });
         const sandboxId = yield* leftBehind(h, 'session-sprocket-token');
-        // The token the runner before wrote, which runs out first.
-        yield* Effect.promise(() =>
-          h.fake
-            .attach(sandboxId)
-            .then((sandbox) =>
-              sandbox.writeFile(GIT_TOKEN_FILE, new TextEncoder().encode(`${OLD_TOKEN}\n`)),
-            ),
-        );
         yield* h.takeOver(startOf('session-sprocket-token'), {
           sandboxId,
           startedAt: yield* secondsAgo(60),
           copy: POINT,
         });
         expect(yield* h.next).toMatchObject({ status: 'running' });
-        expect(seen).toEqual([`${GIT_TOKEN}\n`]);
         expect(yield* h.next).toEqual({
           type: 'session.update',
           sessionId: 'session-sprocket-token',
-          title: 'cloned with [redacted]',
+          title: 'relayed with [redacted]',
         });
-        expect(h.logged).toContain("session session-sprocket-token: wrote its git token's file");
-        yield* h.stopAll;
-        expectNoSecret(h);
-      }),
-    ));
-
-  it("writes a token fresher than its claim's that came before the takeover began", () =>
-    run(
-      Effect.gen(function* () {
-        const h = yield* harness({
-          fake: { programs: { 'consola-session-follow': following().program } },
-        });
-        const sandboxId = yield* leftBehind(h, 'session-sprocket-fresher');
-        // As the work does: held first, then handed in, before the takeover's path began.
-        h.secrets.add('session-sprocket-fresher', [FRESH_TOKEN]);
-        yield* h.sessions.writeGitToken('session-sprocket-fresher', FRESH_TOKEN);
-        yield* h.takeOver(startOf('session-sprocket-fresher'), {
-          sandboxId,
-          startedAt: yield* secondsAgo(60),
-          copy: POINT,
-        });
-        expect(yield* h.next).toMatchObject({ status: 'running' });
-        expect(writesAndCommands(h)).toEqual([
-          ['write', TOKEN_NEXT, `${FRESH_TOKEN}\n`],
-          ['start', TOKEN_MOVE.join(' ')],
-          ['start', 'consola-session-follow'],
-        ]);
-        yield* h.stopAll;
-        expectNoSecret(h);
-      }),
-    ));
-
-  it('logs a takeover whose token could not be written, never quoting it, and follows its host all the same', () =>
-    run(
-      Effect.gen(function* () {
-        const h = yield* harness({
-          fake: { programs: { 'consola-session-follow': following().program } },
-          provider: (fake) => ({
-            ...byId(fake),
-            create: (options) => fake.create(options),
-            attach: async (sandboxId) => {
-              const sandbox = await fake.attach(sandboxId);
-              return {
-                ...sandbox,
-                writeFile: async (path, content) => {
-                  const text = new TextDecoder().decode(content);
-                  throw new Error(`No room for ${text.trim()} at ${path}`);
-                },
-              };
-            },
-          }),
-        });
-        const sandboxId = yield* leftBehind(h, 'session-sprocket-unwritten');
-        yield* h.takeOver(startOf('session-sprocket-unwritten'), {
-          sandboxId,
-          startedAt: yield* secondsAgo(60),
-          copy: POINT,
-        });
-        expect(yield* h.next).toMatchObject({ status: 'running' });
-        expect(h.logged).toContainEqual(
-          expect.stringMatching(
-            /^session session-sprocket-unwritten: its git token's file was not written: The session's git token could not be written into the sandbox: .*No room for \[redacted\]/,
-          ),
-        );
-        expect(commandOf(h, 'consola-session-follow')?.state).toBe('running');
-        yield* h.stopAll;
-        expect(finalsOf(h.sent, 'session-sprocket-unwritten')).toEqual([
-          { type: 'session.update', sessionId: 'session-sprocket-unwritten', status: 'stopped' },
-        ]);
-        expectNoSecret(h);
-      }),
-    ));
-
-  it('writes no token for a takeover of a session with no repository', () =>
-    run(
-      Effect.gen(function* () {
-        const h = yield* harness({
-          fake: { programs: { 'consola-session-follow': following().program } },
-        });
-        const sandboxId = yield* leftBehind(h, 'session-sprocket-no-repository');
-        const { repository: _repository, ...withNone } = startOf('session-sprocket-no-repository');
-        yield* h.takeOver(withNone, { sandboxId, startedAt: yield* secondsAgo(60), copy: POINT });
-        expect(yield* h.next).toMatchObject({ status: 'running' });
         expect(writesAndCommands(h)).toEqual([['start', 'consola-session-follow']]);
         expect(h.fake.sandboxes[0]?.files.paths()).toEqual([]);
         yield* h.stopAll;

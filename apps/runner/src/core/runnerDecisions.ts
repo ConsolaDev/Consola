@@ -20,6 +20,7 @@ import type {
   AgentRunReport,
   EndedStatus,
   Harness,
+  SessionRelay,
   SessionStart,
   SessionUpdate,
 } from '@consola/runner-protocol';
@@ -98,27 +99,21 @@ export const FOLLOW_FROM_VARIABLE = 'CONSOLA_FOLLOW_FROM';
  */
 export const SESSION_FINISH_ARGV: readonly string[] = ['consola-session-finish'];
 
-/** The variable holding the API key each harness signs in with, and only that one. */
-export const HARNESS_API_KEYS: Readonly<Record<Harness, string>> = {
-  claude: 'ANTHROPIC_API_KEY',
-  codex: 'OPENAI_API_KEY',
-};
-
 /**
  * Every variable of the runner's environment whose value it reads and keeps secret: its own
  * secret and the key of the E2B account its sandboxes run on. It is the one list: the runner
  * takes their values out of everything it logs or reports (`secretValuesOf`, which seeds
- * `makeSessionSecrets`), and never logs any of them. A workspace's model key and a session's git
- * tokens are not here: they come with each session's claim and are held only while it is
- * (`SessionSecrets`). A new secret the runner reads joins it (`bin.test.ts` checks the runner's
- * source for one missing).
+ * `makeSessionSecrets`), and never logs any of them. Each session's relay token is not here: it
+ * comes with the session's claim and is held only while it is (`SessionSecrets`). A new secret
+ * the runner reads joins it (`bin.test.ts` checks the runner's source for one missing).
  */
 export const RUNNER_SECRET_VARIABLES = ['CONSOLA_RUNNER_SECRET', 'E2B_API_KEY'] as const;
 
 /**
- * Variables an earlier runner read and this one does not: the pool gives each session its own
- * key and tokens with its claim. They are looked at for presence alone (`name in env`, an empty
- * value counting as set), never for their value, so the runner can say a leftover one does nothing.
+ * Variables an earlier runner read and this one does not: each session reaches models and GitHub
+ * through the relay with a session token from its claim, never raw keys or tokens. They are looked
+ * at for presence alone (`name in env`, an empty value counting as set), never for their value, so
+ * the runner can say a leftover one does nothing.
  */
 export const NO_LONGER_READ = [
   'CONSOLA_RUNNER_REPOSITORIES',
@@ -757,61 +752,50 @@ export function harnessRefusal(harnesses: readonly Harness[], harness: Harness):
   return harnesses.includes(harness) ? null : `This runner does not run ${harness}.`;
 }
 
-/** Where a session's git token is written in its sandbox: the template reads it, renewed, here. */
-export const GIT_TOKEN_FILE = '/workspace/.consola/git-token';
-
-/**
- * Where a token is written first, whole, before it is moved over `GIT_TOKEN_FILE`
- * (`GIT_TOKEN_MOVE_ARGV`): a rename within one folder, so git's helper, which reads the file at
- * every call, never reads half a token.
- */
-export const GIT_TOKEN_NEXT_FILE = `${GIT_TOKEN_FILE}.next`;
-
-/** The command that puts a written token in place: an argument list, naming paths and no token. */
-export const GIT_TOKEN_MOVE_ARGV: readonly string[] = [
-  'mv',
-  '-f',
-  GIT_TOKEN_NEXT_FILE,
-  GIT_TOKEN_FILE,
-];
-
 /**
  * The variables a session's sandbox is created with: the session, its harness and repository, the
- * key its host checks passes with, its idle minutes, and the model key of its own harness and no
- * other. Never a token: with a repository it names the file the token is written to
- * (`CONSOLA_GIT_TOKEN_FILE`, which the template's git helper reads each time, so a renewal's new
- * token reaches it), and an agent run's `gh` reads the same file (`CONSOLA_GH_TOKEN_FILE`). An
- * agent run's also gets where its run is (`CONSOLA_AGENT_RUN`, the file the runner writes,
- * `agentRunFilesFor`) and the commit to check out when it names one (`CONSOLA_CHECKOUT_REF`,
- * `CONSOLA_CHECKOUT_SHA`).
+ * key its host checks passes with, its idle minutes, and the session's relay coordinates
+ * (`CONSOLA_RELAY_URL`, `CONSOLA_RELAY_TOKEN`). Never a raw model key or git token:
+ *
+ * - For `claude`, Claude Code is pointed at `${relay.url}/model/claude` with `ANTHROPIC_AUTH_TOKEN`
+ *   set to `relay.token` and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` (never `ANTHROPIC_API_KEY`).
+ * - For `codex`, `consola-session-start` writes `~/.codex/config.toml` pointing at
+ *   `${relay.url}/model/codex/v1` and reading `CONSOLA_RELAY_TOKEN` (never `OPENAI_API_KEY`).
+ * - For an agent run, `CONSOLA_AGENT_RUN` (the file the runner writes, `agentRunFilesFor`) and the
+ *   commit to check out when it names one (`CONSOLA_CHECKOUT_REF`, `CONSOLA_CHECKOUT_SHA`).
  *
  * A session with no repository gets no `CONSOLA_REPOSITORY`, so the start script clones nothing
- * and leaves its folder empty, and no token file at all: its agents can push nowhere.
+ * and leaves its folder empty; neither `CONSOLA_GIT_TOKEN_FILE` nor `CONSOLA_GH_TOKEN_FILE` is
+ * ever set.
  */
 export function sandboxEnvFor(
   start: SessionStart,
-  modelKey: string,
+  relay: SessionRelay,
   idleMinutes: number,
 ): Record<string, string> {
-  const env: Record<string, string> = {
+  const variables: Record<string, string> = {
     CONSOLA_SESSION_ID: start.sessionId,
     CONSOLA_HARNESS: start.harness,
     ...(start.repository !== undefined ? { CONSOLA_REPOSITORY: start.repository } : {}),
     CONSOLA_PASS_PUBLIC_KEY: start.passPublicKeyPem,
     CONSOLA_SESSION_IDLE_MINUTES: String(idleMinutes),
+    CONSOLA_RELAY_URL: relay.url,
+    CONSOLA_RELAY_TOKEN: relay.token,
   };
-  if (start.repository !== undefined) env.CONSOLA_GIT_TOKEN_FILE = GIT_TOKEN_FILE;
-  if (modelKey !== '') env[HARNESS_API_KEYS[start.harness]] = modelKey;
+  if (start.harness === 'claude') {
+    variables.ANTHROPIC_BASE_URL = `${relay.url}/model/claude`;
+    variables.ANTHROPIC_AUTH_TOKEN = relay.token;
+    variables.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1';
+  }
   const run = start.agentRun;
   if (run !== undefined) {
-    env.CONSOLA_AGENT_RUN = AGENT_RUN_FILE;
+    variables.CONSOLA_AGENT_RUN = AGENT_RUN_FILE;
     if (run.checkout !== undefined) {
-      env.CONSOLA_CHECKOUT_REF = run.checkout.ref;
-      env.CONSOLA_CHECKOUT_SHA = run.checkout.sha;
+      variables.CONSOLA_CHECKOUT_REF = run.checkout.ref;
+      variables.CONSOLA_CHECKOUT_SHA = run.checkout.sha;
     }
-    if (start.repository !== undefined) env.CONSOLA_GH_TOKEN_FILE = GIT_TOKEN_FILE;
   }
-  return env;
+  return variables;
 }
 
 /**

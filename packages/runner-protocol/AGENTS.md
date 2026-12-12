@@ -656,27 +656,21 @@ parameter, never what it held.
   The runner reads the claim (`readSessionClaim`, given the session the route's
   path names): the new `lease` and when it runs out (`leaseExpiresAt`), the
   `start` whole (read as `readCellMessage` reads a `session.start`, and for
-  that session alone), the workspace's `modelKey` (`isModelKey`: 8 to 512
-  characters of visible ASCII), the `gitToken` (a `GitToken`: its `token`
-  read by `isGitToken`, and its `expiresAt`) or `null`, null
-  exactly when the start names no repository, and for a takeover the sandbox
-  id, when the session started (`startedAt`) and where the copy stands
-  (`copy`, a `RecordCopyPoint`, null when the cell's record is sealed already,
-  so the new runner copies nothing). Times are whole seconds since the epoch,
-  above 0. The runner also reads the renewal (`readRenewal`): when the lease
-  now runs out, `stop`, and a fresh `gitToken` when one is due (absent when
-  not, never `null`). The host reads the follow request (`readHostFollowRequest`:
-  `type` `follow` and `from`, the point to print the record again from). **No
-  reason quotes the model key or a token**: a refusal names a field.
-- **A git token is opaque** (`isGitToken`): 1 to `GIT_TOKEN_MAX` (4096)
-  characters of visible ASCII, nothing about its format. GitHub's installation
-  tokens are stateless since 2026-11-30 (`ghs_<app id>_<JWT>`, about 520
-  characters, longer as GitHub adds claims) and GitHub documents no maximum,
-  so the cap only bounds what a reader holds. A cap of 255 refused every one of
-  them, and every claim with it, until 2026-12-07. Visible ASCII stays: the
-  sandbox's credential helper prints `password=<token>` from the token file's
-  first line, so a line break must never reach it. The cloud app's contract
-  says the same (`RunnerGitToken`'s `maxLength`).
+  that session alone), the session's `relay` (`SessionRelay`, read with
+  `readSessionRelay`: `url`, read by `isRelayUrl` as an `https:` origin or an
+  `http:` loopback origin with no userinfo, path, query or hash, and `token`,
+  read by `isRelayToken` as `RELAY_TOKEN_LENGTH` (64) base64url characters),
+  and for a takeover the sandbox id, when the session started (`startedAt`) and
+  where the copy stands (`copy`, a `RecordCopyPoint`, null when the cell's
+  record is sealed already, so the new runner copies nothing). A claim never
+  carries a raw model key or git token: `modelKey` and `gitToken` are refused as
+  unknown fields. Times are whole seconds since the epoch, above 0. The runner
+  also reads the renewal (`readRenewal`): when the lease now runs out
+  (`leaseExpiresAt`) and `stop`, refusing any extra field such as `gitToken`.
+  The host reads the follow request (`readHostFollowRequest`: `type` `follow`
+  and `from`, the point to print the record again from). **No reason quotes a
+  relay address or token**: a refusal names a field (`relay`, `relay.url`,
+  `relay.token`).
 - **A claim given up** (`GiveUpCall`, read with `readGiveUpCall`). A start's
   claim whose answer the runner's reader refuses would be refused however
   often it claimed again, so the runner never claims again: it gives the claim
@@ -693,10 +687,8 @@ parameter, never what it held.
   `fieldOfReason` takes out of a reason's first span in backquotes. Never a
   value: no key or token reaches the cloud app. A renewal's answer the reader
   refuses is not given up so: it landed at the cloud app, and a stop still
-  reaches the runner by the long poll, so the runner logs it and renews on,
-  and fails the session in its own words only once the git token it holds is
-  about to run out with no fresher one read (`apps/runner/AGENTS.md`, "The
-  rings").
+  reaches the runner by the long poll, so the runner logs it and renews on
+  (`apps/runner/AGENTS.md`, "The rings").
 - **The query** is `runnerId`, `slots` (a whole number from 0 to
   `RUNNER_SLOTS_MAX`, 1000), `harnesses` (known harnesses, comma-separated,
   each once, at least one) and `takeovers`, which is `1` or left out. A

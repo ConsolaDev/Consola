@@ -13,7 +13,7 @@ import { join } from 'node:path';
 /**
  * Where, in a local sandbox's folder under a root, its record is: JSON, readable by this user
  * alone (`0600`, in a folder made `0700`), gone with the sandbox. It holds the variables the
- * sandbox was made with, the workspace's model key among them, as the sandbox's own processes do.
+ * sandbox was made with, its session relay token among them, as the sandbox's own processes do.
  */
 export const SANDBOX_RECORD_FILE = 'sandbox.json';
 

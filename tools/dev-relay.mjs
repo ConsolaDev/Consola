@@ -3,6 +3,7 @@
 
 export const RELAY_RUN_PORT = '3300';
 export const RELAY_INTERNAL_PORT = '3301';
+export const RELAY_SETTINGS = ['RELAY_SECRET', 'RELAY_URL', 'RELAY_INTERNAL_URL'];
 
 /**
  * The settings the API runs with: its .env file under the process environment, which the API's
@@ -19,7 +20,7 @@ export function effectiveEnv(apiEnv, shellEnv = process.env) {
 export function relaySkipped(apiEnv, apiEnvFile, flags, shellEnv = process.env) {
   const env = effectiveEnv(apiEnv, shellEnv);
   if (flags.has('--no-relay')) return 'left out (--no-relay)';
-  const missing = ['RELAY_SECRET', 'RELAY_URL', 'RELAY_INTERNAL_URL'].filter((n) => !env[n]);
+  const missing = RELAY_SETTINGS.filter((n) => !env[n]);
   if (missing.length > 0) {
     return `skipped: ${apiEnvFile} sets no ${missing.join(', ')} (set all three, see apps/relay/README.md)`;
   }

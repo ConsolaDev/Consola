@@ -1,12 +1,11 @@
 /**
  * The runner's work over the shared pool: it asks the cell for work by long poll, claims the
  * starts it is offered (a session whose runner went away among them, which it takes over), keeps
- * each lease it holds (renewing it, stopping its session when told, handing a fresh git token to
- * its sandbox), says each session's updates, and lets the lease go once its session ended and its
- * record's copy is done. The decisions are `core/leases.ts`; the calls are `cellApi.ts`'s. The
- * design is "Cloud · Design: Shared runner pools",
- * https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38, and the
- * protocol's "The pool's calls".
+ * each lease it holds (renewing it, stopping its session when told), says each session's updates,
+ * and lets the lease go once its session ended and its record's copy is done. The decisions are
+ * `core/leases.ts`; the calls are `cellApi.ts`'s. The design is "Cloud · Design: Shared runner
+ * pools", https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38, and
+ * the protocol's "The pool's calls".
  *
  * - **A lease's book is the one truth.** Every call about a session carries the book's lease
  *   (`LeaseBook.leaseOf`), and any call the cell answers `lost` marks that lease lost (`lose`, by
@@ -17,9 +16,9 @@
  * - **A session said no end of is let go another way** (`SandboxSessions.endsUnsaid`): a takeover
  *   that could not run is released at once, so the cell ends it; one left as the runner stops is
  *   forgotten with no call, so its lease runs out and the cell offers it to another runner.
- * - **Secrets live from the claim to the release.** A claim's model key and git token, and every
- *   token a renewal brings, join `SessionSecrets` at once, and are forgotten only at the release
- *   or the abandon. A release waits for the session's last line to be read and its record ended
+ * - **Secrets live from the claim to the release.** A claim's relay token joins `SessionSecrets`
+ *   at once (for starts and takeovers alike), and is forgotten only at the release or the abandon.
+ *   A release waits for the session's last line to be read and its record ended
  *   (`SandboxSessions.settled`), and for its seal to be answered, so nothing read after it goes
  *   unscrubbed, even where the session's end is said while its command still runs.
  * - **The cell may be away.** A poll, an update and a release the cell did not answer are made
@@ -47,11 +46,8 @@
  *   session ends as a fault in Consola rather than a runner that went away; a cell too old to know
  *   the call (404, 405) is told nothing more, and the lease runs out there. A takeover's claim is
  *   never given up: its session runs already, so its lease is left to run out, and the cell's
- *   sweep or another runner acts on it. A renewal's has landed at the cell, and what the runner
- *   misses by it is its expiry and any fresh git token in it: a stop still comes by the long poll.
- *   So it is logged once per session (the field alone), the renewals go on, and the session fails
- *   in words (`RENEWAL_UNREADABLE`, once) only once the git token it holds is about to run out
- *   (`GIT_TOKEN_MARGIN_MS`) with no fresher one heard since a renewal could not be read.
+ *   sweep or another runner acts on it. A renewal's has landed at the cell, and a stop still comes
+ *   by the long poll, so it is logged once per session (the field alone) and the renewals go on.
  * - **No line holds a secret.** Every line names ids, numbers and fixed words; the cell's
  *   reasons are logged by `cellApi.ts`, through `safeReason`.
  */
@@ -71,7 +67,6 @@ import * as Clock from 'effect/Clock';
 import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
-import * as Fiber from 'effect/Fiber';
 import * as Result from 'effect/Result';
 import type * as Scope from 'effect/Scope';
 import {
@@ -100,8 +95,8 @@ export type UnsaidEnd = 'release' | 'leave';
 
 /**
  * The sessions as the work sees them (`sandboxSessions.ts` implements it): a claimed session to
- * start, one to take over from a runner that went away, one to stop, one lost to another runner, a
- * fresh git token for a sandbox, and the runner's own stop, which leaves them all.
+ * start, one to take over from a runner that went away, one to stop, one lost to another runner,
+ * and the runner's own stop, which leaves them all.
  */
 export type SandboxSessions = {
   start(claim: SessionClaim): Effect.Effect<void>;
@@ -122,7 +117,6 @@ export type SandboxSessions = {
    * running: another runner may hold it now.
    */
   abandon(sessionId: string): Effect.Effect<void>;
-  writeGitToken(sessionId: string, token: string): Effect.Effect<void>;
   /**
    * The runner is stopping: every session it holds is left for another runner to take over. Each
    * is read no more, its command let go of, its sandbox's lifetime renewed no more and its record's
@@ -171,23 +165,6 @@ export type Say = (
   sandboxId?: string,
 ) => Effect.Effect<void>;
 
-/**
- * How a session fails whose git token is about to run out while a renewal the runner could not
- * read may have carried the fresh one: the cell, which handed it, brings no other until that one
- * nears its end, and git in the sandbox would be refused with no word of why.
- */
-export const RENEWAL_UNREADABLE =
-  "Consola's runner could not read the API's renewal of this session's lease, so it never received the session's fresh git token, and it stopped the session before the one it held ran out. The fault is Consola's, not the session's.";
-
-/**
- * How long before the git token a session holds runs out the runner fails the session, once a
- * renewal it could not read may have carried a fresher one (`RENEWAL_UNREADABLE`). The runner
- * renews no token itself (the cell brings a fresh one by renewal once the held one has under a
- * quarter of an hour left), so this is the runner's own unit: a lease term, three renewals, so
- * the failure is said before git is refused, a renewal or two late included.
- */
-export const GIT_TOKEN_MARGIN_MS = LEASE_SECONDS * 1000;
-
 /** The longest wait before a claim the cell did not answer is made again. */
 export const CLAIM_RETRY_MAX_MS = 5000;
 /**
@@ -228,8 +205,6 @@ export type WorkTiming = {
   readonly renewRetryMaxMs: number;
   /** `KEEPER_LOOK_MS`. */
   readonly lookMs: number;
-  /** `GIT_TOKEN_MARGIN_MS`. */
-  readonly gitTokenMarginMs: number;
 };
 
 const TIMING: WorkTiming = {
@@ -241,7 +216,6 @@ const TIMING: WorkTiming = {
   renewRetryMinMs: RENEW_RETRY_MIN_MS,
   renewRetryMaxMs: RENEW_RETRY_MAX_MS,
   lookMs: KEEPER_LOOK_MS,
-  gitTokenMarginMs: GIT_TOKEN_MARGIN_MS,
 };
 
 export type UpdateSenderOptions = {
@@ -507,21 +481,10 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
     const claiming = new Set<string>();
     /** The sessions whose stop was asked of the sessions, so it is asked once. */
     const stopsAsked = new Set<string>();
-    /** Each session's last token write: the next one waits for it, so tokens land in order. */
-    const lastTokenWrite = new Map<string, Fiber.Fiber<void>>();
     /** The sessions whose lease was renewed to an expiry already past: said once each. */
     const pastExpirySaid = new Set<string>();
-    /** When the git token each session holds runs out, in seconds: its claim's, then each fresh one's. */
-    const tokenExpiry = new Map<string, number>();
-    /**
-     * The sessions a renewal of which could not be read since the last git token heard for them:
-     * that renewal may have carried a fresh one, which the cell then brings no other of for a while.
-     */
-    const tokenUnheard = new Set<string>();
     /** The sessions whose unreadable renewal was logged: once each. */
     const unreadableSaid = new Set<string>();
-    /** The sessions failed because their git token ran out unheard (`RENEWAL_UNREADABLE`): once each. */
-    const failedUnheard = new Set<string>();
 
     const retryDelay = (failures: number) =>
       Duration.millis(retryDelayMs(failures, random(), timing.retryFirstMs, timing.retryMaxMs));
@@ -536,44 +499,13 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
         return Effect.forkIn(sessions.stop(sessionId), scope).pipe(Effect.asVoid);
       });
 
-    /**
-     * Writes a session's fresh token, heard under lease `lease`, once the one before it is
-     * written: never two at once. One whose lease the book no longer holds by then (lost, and the
-     * session claimed again since) is not written: the session's path now has a token of its own.
-     */
-    const writeToken = (sessionId: string, lease: number, token: string): Effect.Effect<void> =>
-      Effect.uninterruptible(
-        Effect.gen(function* () {
-          const before = lastTokenWrite.get(sessionId);
-          const write = (before === undefined ? Effect.void : Fiber.await(before)).pipe(
-            Effect.andThen(
-              Effect.suspend(() => {
-                const now = book.leaseOf(sessionId)?.lease;
-                if (now === lease) return sessions.writeGitToken(sessionId, token);
-                return now === undefined
-                  ? Effect.void
-                  : log.warn(
-                      `session ${sessionId}: a fresh git token heard under lease ${lease} is not written: it holds lease ${now}`,
-                      { sessionId },
-                    );
-              }),
-            ),
-          );
-          lastTokenWrite.set(sessionId, yield* Effect.forkIn(write, scope));
-        }),
-      );
-
     /** Forgets everything the runner held for a session, its lease last. */
     const forget = (sessionId: string) =>
       Effect.sync(() => {
         secrets.forget(sessionId);
         stopsAsked.delete(sessionId);
-        lastTokenWrite.delete(sessionId);
         pastExpirySaid.delete(sessionId);
-        tokenExpiry.delete(sessionId);
-        tokenUnheard.delete(sessionId);
         unreadableSaid.delete(sessionId);
-        failedUnheard.delete(sessionId);
         book.drop(sessionId);
       });
 
@@ -590,9 +522,8 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
 
     /**
      * A renewal the cell answered and the reader refused: it landed at the cell, and a stop still
-     * comes by the long poll, so the renewals go on. Logged once per session, the field alone; and
-     * a git token in it would be lost, the next one the cell brings only once that one nears its
-     * end, so the session holds the token it has as unheard until a fresh one is read.
+     * comes by the long poll, so it is logged once per session (the field alone) and the renewals
+     * go on.
      */
     const renewalUnreadable = (
       sessionId: string,
@@ -600,41 +531,14 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
       field: string | undefined,
     ): Effect.Effect<void> =>
       Effect.suspend(() => {
-        tokenUnheard.add(sessionId);
         if (unreadableSaid.has(sessionId)) return Effect.void;
         unreadableSaid.add(sessionId);
         const named = field === undefined ? '' : ` (\`${field}\`)`;
         return log.warn(
-          `session ${sessionId}: the cell's renewal of lease ${lease} could not be read${named}: the renewals go on, and the session fails only if its git token is about to run out with no fresher one heard`,
+          `session ${sessionId}: the cell's renewal of lease ${lease} could not be read${named}: the renewals go on`,
           { sessionId },
         );
       });
-
-    /**
-     * Fails a session, once, whose git token is about to run out (`GIT_TOKEN_MARGIN_MS`) while a
-     * renewal that could not be read may have carried its fresh one. Nothing for a session with
-     * no token, none unheard, or whose end is said already.
-     */
-    const failIfTokenRunsOut = (
-      sessionId: string,
-      lease: number,
-      nowMs: number,
-    ): Effect.Effect<void> =>
-      Effect.suspend(() => {
-        const expiry = tokenExpiry.get(sessionId);
-        if (expiry === undefined || !tokenUnheard.has(sessionId)) return Effect.void;
-        if (failedUnheard.has(sessionId) || book.endStateOf(sessionId) !== 'none') {
-          return Effect.void;
-        }
-        if (expiry * 1000 - nowMs > timing.gitTokenMarginMs) return Effect.void;
-        failedUnheard.add(sessionId);
-        return log
-          .warn(
-            `session ${sessionId}: its git token runs out, and a renewal of lease ${lease} that could not be read may have carried the fresh one: the session fails`,
-            { sessionId },
-          )
-          .pipe(Effect.andThen(Effect.forkIn(sessions.fail(sessionId, RENEWAL_UNREADABLE), scope)));
-      }).pipe(Effect.asVoid);
 
     const lostLine = (sessionId: string) =>
       `session ${sessionId}'s lease is lost: it is left to the runner that holds it`;
@@ -662,15 +566,12 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
           untilLost(sessionId),
         );
         const nowMs = yield* Clock.currentTimeMillis;
-        // Lost while the cell answered (an update's `lost`, say): no stop, no token, no expiry.
+        // Lost while the cell answered (an update's `lost`, say): no stop, no expiry.
         if (answer === LOST || book.leaseOf(sessionId) === null) return { at: nowMs, late };
         if (Result.isFailure(answer) && answer.failure.unreadable === true) {
           yield* renewalUnreadable(sessionId, lease.lease, answer.failure.field);
         }
-        const next = yield* renewed(sessionId, lease, answer, nowMs, late);
-        // After every answer, read or not: a token unheard may be about to run out.
-        yield* failIfTokenRunsOut(sessionId, lease.lease, nowMs);
-        return next;
+        return yield* renewed(sessionId, lease, answer, nowMs, late);
       });
 
     /** What one renewal's answer comes to: when the next is due, and how late the renewals run. */
@@ -713,14 +614,6 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
             `session ${sessionId}'s lease ${lease.lease} was renewed to an expiry already past by this runner's clock: is its clock ahead of the cell's?`,
             { sessionId },
           );
-        }
-        if (renewal.gitToken !== undefined) {
-          const token = renewal.gitToken.token;
-          // Held before it is written, so a line that echoes it is scrubbed from the start.
-          secrets.add(sessionId, [token]);
-          tokenExpiry.set(sessionId, renewal.gitToken.expiresAt);
-          tokenUnheard.delete(sessionId);
-          yield* writeToken(sessionId, lease.lease, token);
         }
         if (renewal.stop) yield* askStop(sessionId);
         // A second at least, as after a failure: an expiry at or before this runner's clock (a
@@ -923,8 +816,8 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
     });
 
     /**
-     * A claim the cell granted: held, its secrets kept (a takeover's model key and git token as a
-     * start's), its session started or taken over, its keeper forked.
+     * A claim the cell granted: held, its relay token kept in secrets (a takeover's as a start's),
+     * its session started or taken over, its keeper forked.
      */
     const holdClaim = Effect.fn('holdClaim')(function* (sessionId: string, claim: SessionClaim) {
       const { takeover } = claim;
@@ -942,11 +835,7 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
       });
       // Before its keeper first looks: what its path here before left is not this lease's.
       sessions.claimed(sessionId);
-      secrets.add(
-        sessionId,
-        claim.gitToken === null ? [claim.modelKey] : [claim.modelKey, claim.gitToken.token],
-      );
-      if (claim.gitToken !== null) tokenExpiry.set(sessionId, claim.gitToken.expiresAt);
+      secrets.add(sessionId, [claim.relay.token]);
       const harness = claim.start.harness;
       if (harnesses.includes(harness)) {
         yield* Effect.forkIn(

@@ -1,10 +1,10 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import {
-  GIT_TOKEN_MAX,
   GIVE_UP_REASONS,
   HARNESSES,
   LEASE_SECONDS,
   OFFER_HOLD_SECONDS,
+  RELAY_TOKEN_LENGTH,
   RUNNER_SLOTS_MAX,
   WORK_POLL_SECONDS,
 } from '@consola/runner-protocol';
@@ -17,8 +17,8 @@ import {
  * rotated out) as a bearer token, compared as SHA-256 hashes in constant time, and takes no
  * session or `x-consola-workspace`, so the routes sit beside the session gateway's, in the
  * company suite's `OPEN_ROUTES`, and outside the origin check (`ORIGIN_EXEMPT`,
- * `RUNNER_PATH_PREFIX`). Every answer is `Cache-Control: no-store`: a claim and a renewal carry a
- * workspace's model key and a git token.
+ * `RUNNER_PATH_PREFIX`). Every answer is `Cache-Control: no-store`: a claim carries the session's
+ * relay token.
  *
  * The schemas check shape alone, and a request's are open: what a call holds is
  * `@consola/runner-protocol`'s to read (`readWorkQuery`, `readLeaseCall`, `readUpdateCall`,
@@ -179,7 +179,7 @@ const GiveUpCall = z
     }),
     field: z.string().optional().openapi({
       description:
-        "The field the runner's reader refused (`gitToken.token`), when its reason named one: a field's path, never its value.",
+        "The field the runner's reader refused (`relay.token`), when its reason named one: a field's path, never its value.",
     }),
   })
   .openapi('RunnerGiveUpCall', {
@@ -227,17 +227,20 @@ const body = <Schema extends z.ZodType>(schema: Schema) => ({
 
 // --- What the app answers -------------------------------------------------------------------------
 
-const GitToken = z
+const SessionRelay = z
   .strictObject({
-    token: z.string().min(1).max(GIT_TOKEN_MAX).openapi({
+    url: z.string().openapi({
       description:
-        "A secret: kept in the sandbox alone, never logged. Opaque visible ASCII, the protocol's `isGitToken`: GitHub's stateless installation tokens are about 520 characters.",
+        "The relay's origin (`RELAY_URL`) that the sandbox connects to for model and git/GitHub requests.",
     }),
-    expiresAt: Epoch,
+    token: z.string().length(RELAY_TOKEN_LENGTH).openapi({
+      description:
+        "The session's relay token (64 base64url characters, the protocol's `isRelayToken`). A secret: kept in the sandbox alone, never logged.",
+    }),
   })
-  .openapi('RunnerGitToken', {
+  .openapi('RunnerSessionRelay', {
     description:
-      "A short-lived GitHub token for the session's one repository, with when it runs out.",
+      "What a sandbox needs to reach the relay for model and git calls instead of raw credentials, the protocol's `SessionRelay`.",
   });
 
 const CopyPoint = z.strictObject({
@@ -252,7 +255,7 @@ const SessionStart = z.strictObject({
   sessionId: SessionIdField,
   workspaceId: z.string(),
   repository: z.string().optional().openapi({
-    description: 'As `owner/name`; left out for a session with none, which gets no git token.',
+    description: 'As `owner/name`; left out for a session with none.',
   }),
   harness: Harness,
   passPublicKeyPem: z.string().openapi({
@@ -271,13 +274,7 @@ export const RunnerSessionClaim = z
     start: SessionStart.openapi({
       description: "The session's start, the protocol's `session.start`.",
     }),
-    modelKey: z.string().openapi({
-      description:
-        "The workspace's model key for the session's harness. A secret: handed to the harness's CLI in the sandbox alone, never logged.",
-    }),
-    gitToken: z.union([GitToken, z.null()]).openapi({
-      description: 'Exactly when `start` names a repository.',
-    }),
+    relay: SessionRelay,
     takeover: z
       .union([
         z.strictObject({
@@ -303,9 +300,6 @@ export const RunnerRenewal = z
     leaseExpiresAt: Epoch.openapi({ description: 'When the lease now runs out.' }),
     stop: z.boolean().openapi({
       description: 'Whether to stop the session: a person stopped it, or it ended.',
-    }),
-    gitToken: GitToken.optional().openapi({
-      description: 'A fresh token, when the last one runs low; left out when none is due.',
     }),
   })
   .openapi('RunnerRenewal', { description: "A lease's renewal, the protocol's `Renewal`." });
@@ -339,7 +333,7 @@ export const postRunnerClaim = createRoute({
   method: 'post',
   path: '/api/runner/sessions/{sessionId}/claim',
   summary: 'A runner claims the session it was offered',
-  description: `At the number it was offered. The answer holds the session's start, the workspace's model key and, for a session with a repository, a git token for it. The same runner's claim made again (its answer lost on the wire) is answered the same lease, with the same token while it has a quarter of an hour left (the app keeps it on the lease, sealed): no token is minted for an answer that was lost. A start whose credentials are missing or refused ends at its claim (\`session_ended\`): no model key ends it \`no_model_key\`, a repository the workspace's installations no longer cover \`repository_not_offered\`; GitHub not answering is \`unavailable\` until half a lease term (${LEASE_SECONDS / 2} seconds by default) passed since the claim, then it ends \`github_unavailable\`.`,
+  description: `At the number it was offered. The answer holds the session's start and its relay coordinates (\`relay: { url, token }\`); raw model keys and git tokens never leave the API or relay. The same runner's claim made again (its answer lost on the wire) or a takeover is answered the same session relay token (kept sealed on the lease). A start whose workspace model key or repository grant is missing or refused ends at its claim (\`session_ended\`): no model key ends it \`no_model_key\`, a repository the workspace's installations no longer cover \`repository_not_offered\`; GitHub not answering is \`unavailable\` until half a lease term (${LEASE_SECONDS / 2} seconds by default) passed since the claim, then it ends \`github_unavailable\`.`,
   request: { params, ...body(LeaseCall) },
   responses: {
     200: json(RunnerSessionClaim, 'The runner holds the lease, and runs the session.'),
@@ -363,7 +357,7 @@ export const postRunnerRenew = createRoute({
   method: 'post',
   path: '/api/runner/sessions/{sessionId}/renew',
   summary: 'A runner renews the lease it holds',
-  description: `For a lease term (${LEASE_SECONDS} seconds by default) from now. \`stop\` says to stop the session. A fresh git token comes once the last one runs low; a token GitHub refuses because the repository is no longer the workspace's ends the session \`repository_not_offered\`, with \`stop\`.`,
+  description: `For a lease term (${LEASE_SECONDS} seconds by default) from now. \`stop\` says to stop the session.`,
   request: { params, ...body(LeaseCall) },
   responses: {
     200: json(RunnerRenewal, 'The lease is renewed.'),

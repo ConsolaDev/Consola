@@ -21,12 +21,13 @@
  * - **The work.** `offerStart` and `stop` queue work; a poll answers the oldest that fits (a start
  *   only while the poll has a slot), or is held until some is queued or `pollHoldMs` passes, then
  *   204. A poll its runner gave up is never answered.
- * - **The lease.** A claim at the number its start was offered at is answered the session's start,
- *   its model key and its git token, with a lease of `LEASE_SECONDS` from now; the same claim made
- *   again is answered the same. Any other claim is 409 `lease_taken`, or 410 for a session never
- *   offered. A give-up of that claim lets the lease go, as a release does. The claim hands out what
- *   the test gave it unread, so a test can hand out one the runner cannot read. A renewal says `stop` once the session was asked to stop. Every call at another
- *   number, or after the release, is 409 `lease_lost`.
+ * - **The lease.** A claim at the number its start was offered at is answered the session's start
+ *   and its session relay, with a lease of `LEASE_SECONDS` from now; the same claim made again is
+ *   answered the same. Any other claim is 409 `lease_taken`, or 410 for a session never offered. A
+ *   give-up of that claim lets the lease go, as a release does. The claim hands out what the test
+ *   gave it unread, so a test can hand out one the runner cannot read. A renewal says `stop` once
+ *   the session was asked to stop. Every call at another number, or after the release, is 409
+ *   `lease_lost`.
  * - **The record.** Every batch and seal is acknowledged at its own number; the stand-in keeps no
  *   record but the calls.
  * - **A cell that is away.** A route in `unavailable` is answered 503 (`unavailable`), its call
@@ -36,11 +37,10 @@
  * Where it is looser than cloud-api: it keeps no record, so it acknowledges every batch and seal
  * at its own number and never answers `record.resend` or `record.refused`, nor checks a batch's
  * number against the last it holds; it lets a lease run past its expiry (no sweep, no takeover,
- * no `runner_lost`), never ends a session it was not asked to stop, brings no fresh git token on a
- * renewal, and counts no workspace's slots. A test that needs one of those needs cloud-api
- * (`@consola/cloud-session-e2e`).
+ * no `runner_lost`), never ends a session it was not asked to stop, and counts no workspace's
+ * slots. A test that needs one of those needs cloud-api (`@consola/cloud-session-e2e`).
  *
- * Nothing here is a credential: the token, keys and tokens are the caller's made-up ones.
+ * Nothing here is a credential: the pool secret and relay tokens are the caller's made-up ones.
  */
 import { timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -59,12 +59,12 @@ import {
 } from '@consola/runner-protocol';
 import type {
   BatchCall,
-  GitToken,
   GiveUpCall,
   LeaseCall,
   ReadResult,
   RunnerWork,
   SealCall,
+  SessionRelay,
   SessionStart,
   UpdateCall,
   WorkQuery,
@@ -84,10 +84,8 @@ export type CellCall =
 /** What a claim of a session's start brings the runner, besides its lease. */
 export type StandInClaim = {
   readonly start: SessionStart;
-  /** The workspace's model key (made up: `isModelKey`). */
-  readonly modelKey: string;
-  /** A token for the start's repository, exactly when it names one (made up). */
-  readonly gitToken: GitToken | null;
+  /** The relay address and per-session bearer token the sandbox uses (made up). */
+  readonly relay: SessionRelay;
 };
 
 export type StandInCellOptions = {
@@ -368,8 +366,7 @@ export class StandInCell {
           lease: session.lease,
           leaseExpiresAt: session.leaseExpiresAt,
           start: session.claim.start,
-          modelKey: session.claim.modelKey,
-          gitToken: session.claim.gitToken,
+          relay: session.claim.relay,
           takeover: null,
         });
       });

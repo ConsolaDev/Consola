@@ -89,8 +89,45 @@ export function createRelayTokenStore(db: Database): RelayTokenStore {
       });
     },
 
+    async upsert(run, tokenHash) {
+      const values = {
+        workspaceId: run.workspaceId,
+        sessionId: run.sessionId,
+        tokenHash,
+        servers: JSON.stringify({ factoryId: run.factoryId, servers: run.servers }),
+        createdAt: new Date(run.createdAt),
+        gitInstallationId: run.gitPin?.installationId ?? null,
+        gitRepositoryId: run.gitPin?.repositoryId ?? null,
+        gitTokenSealed: run.gitToken?.sealed ?? null,
+        gitTokenExpiresAt: run.gitToken?.expiresAt ?? null,
+      };
+      await db
+        .insert(relayTokens)
+        .values(values)
+        .onConflictDoUpdate({
+          target: [relayTokens.workspaceId, relayTokens.sessionId],
+          set: {
+            tokenHash: values.tokenHash,
+            servers: values.servers,
+            createdAt: values.createdAt,
+            gitInstallationId: values.gitInstallationId,
+            gitRepositoryId: values.gitRepositoryId,
+            gitTokenSealed: values.gitTokenSealed,
+            gitTokenExpiresAt: values.gitTokenExpiresAt,
+          },
+        });
+    },
+
     async findByHash(tokenHash) {
       const [row] = await db.select().from(relayTokens).where(eq(relayTokens.tokenHash, tokenHash));
+      return row ? runOf(row) : null;
+    },
+
+    async findForSession(workspaceId, sessionId) {
+      const [row] = await db
+        .select()
+        .from(relayTokens)
+        .where(and(eq(relayTokens.workspaceId, workspaceId), eq(relayTokens.sessionId, sessionId)));
       return row ? runOf(row) : null;
     },
 
