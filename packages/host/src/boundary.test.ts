@@ -135,6 +135,7 @@ const HARNESS_TESTING_ENTRIES = Object.keys(
  */
 const HARNESSES = [
   '@consola/harness-acp-registry',
+  '@consola/harness-antigravity',
   '@consola/harness-claude',
   '@consola/harness-codex',
   '@consola/harness-opencode',
@@ -898,6 +899,13 @@ describe('the dependency rule', () => {
     ['core/x.ts', '@consola/harness-codex/server', false],
     ['runtime/x.ts', '@consola/harness-codex/testing', false],
     ['runtime/x.ts', '@consola/harness-codex/src/server.ts', false],
+    ['runtime/x.ts', '@consola/harness-antigravity/server', true],
+    ['machine/runtime/x.ts', '@consola/harness-antigravity/server', true],
+    ['adapters/x.ts', '@consola/harness-antigravity/client', true],
+    ['testing/x.ts', '@consola/harness-antigravity/testing', true],
+    ['core/x.ts', '@consola/harness-antigravity/server', false],
+    ['runtime/x.ts', '@consola/harness-antigravity/testing', false],
+    ['runtime/x.ts', '@consola/harness-antigravity/src/server.ts', false],
     // Codex's protocol stays a Consola package no ring names, the harness that speaks it aside.
     ['runtime/x.ts', '@consola/codex-protocol/schema', false],
     // The test kit harness tests run against: in `testing` and the tests, never anywhere else,

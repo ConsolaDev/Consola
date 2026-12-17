@@ -36,6 +36,8 @@ type MachineHarness = {
   readonly driver: string;
   /** How a folder's own settings are kept out where the folder-trust rule says (`FolderGate`). */
   readonly folderGate: FolderGate;
+  /** Extra driver settings always applied to every instance of this harness on the machine host. */
+  readonly extraConfig?: { readonly useCliProfile?: boolean };
   /** With `folderGate: 'host'`: what an instance that loads nothing from its folder adds. */
   readonly withoutFolder?: Readonly<Record<string, unknown>>;
   /**
@@ -58,6 +60,16 @@ export const MACHINE_HARNESSES: Readonly<Record<string, MachineHarness>> = {
   // `codex app-server` keeps an untrusted folder's `.codex` layer out itself (seen with codex-cli
   // 0.172.0, CON-234); an older Codex may not, so it opens only where its record trusts the folder.
   codex: { harness: 'codex', driver: 'codex', folderGate: 'cli', cliGateSince: '0.172.0' },
+  // `agy acp` loads workspace hooks, plugins, rules and skills without a folder-trust prompt and
+  // has no flag to keep them out (seen with agy 1.5.27). Ask the person before opening; on yes
+  // it runs against their installed CLI profile, and on no the open is refused rather than
+  // loading untrusted workspace hooks.
+  antigravity: {
+    harness: 'antigravity',
+    driver: 'antigravity',
+    folderGate: 'host',
+    extraConfig: { useCliProfile: true },
+  },
 };
 
 /**
@@ -131,6 +143,9 @@ export function launchArgsOf(args: readonly string[]): string {
     .join(' ');
 }
 
+const listWords = (items: readonly string[]): string =>
+  items.length <= 2 ? items.join(' and ') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
+
 /** The CLI a record runs, or why the machine host does not run it, in words. */
 export function machineHarnessOf(
   record: HarnessRecord,
@@ -138,7 +153,7 @@ export function machineHarnessOf(
   const known = MACHINE_HARNESSES[record.driverId];
   if (known !== undefined) return known;
   return {
-    refused: `Harness ${record.id} runs ${record.driverId}, which the machine host does not run (it runs ${Object.keys(MACHINE_HARNESSES).join(' and ')}).`,
+    refused: `Harness ${record.id} runs ${record.driverId}, which the machine host does not run (it runs ${listWords(Object.keys(MACHINE_HARNESSES))}).`,
   };
 }
 
@@ -147,8 +162,8 @@ export function machineHarnessOf(
  * the CLI loads of them, on `harness-<id>` (an instance id never one of t3's default ones, which
  * are driver kinds), or nothing, on `nofolder-<id>`, with its harness's `withoutFolder` added;
  * either on the record's CLI, with its binary, config folder and arguments. A record of a CLI
- * the machine host does not run (Antigravity's, whose harness the host does not register), or
- * one asked to load nothing from the folder that it cannot run so, is refused, in words.
+ * the machine host does not run, or one asked to load nothing from the folder that it cannot run
+ * so, is refused, in words.
  */
 export function harnessInstanceOf(
   record: HarnessRecord,
@@ -163,6 +178,21 @@ export function harnessInstanceOf(
   if (!Schema.is(ProviderInstanceId)(instanceId)) {
     return { refused: `Harness ${record.id}'s id is too long for an instance id.` };
   }
+  const instanceConfig: {
+    binaryPath: string;
+    homePath: string;
+    launchArgs: string;
+    useCliProfile?: boolean;
+    [key: string]: unknown;
+  } = {
+    binaryPath: record.binaryPath ?? '',
+    homePath: record.configDir ?? '',
+    launchArgs: launchArgsOf(record.extraArgs),
+  };
+  if (known.extraConfig !== undefined) Object.assign(instanceConfig, known.extraConfig);
+  if (folderSettings === 'none' && known.withoutFolder !== undefined) {
+    Object.assign(instanceConfig, known.withoutFolder);
+  }
   return {
     harness: known.harness,
     instanceId: ProviderInstanceId.make(instanceId),
@@ -171,12 +201,7 @@ export function harnessInstanceOf(
       driver: ProviderDriverKind.make(known.driver),
       displayName: record.id,
       enabled: true,
-      config: {
-        binaryPath: record.binaryPath ?? '',
-        homePath: record.configDir ?? '',
-        launchArgs: launchArgsOf(record.extraArgs),
-        ...(folderSettings === 'none' ? known.withoutFolder : {}),
-      },
+      config: instanceConfig,
     },
   };
 }

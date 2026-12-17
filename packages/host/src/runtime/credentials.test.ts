@@ -16,6 +16,7 @@ import * as Result from 'effect/Result';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import { withoutCliCredentials, withoutCliCredentialsDriver } from './credentials.ts';
 import { AcpRegistryDriver } from '@consola/harness-acp-registry/server';
+import { AntigravityDriver } from '@consola/harness-antigravity/server';
 import { ClaudeDriver, ClaudeResetCredits } from '@consola/harness-claude/server';
 import { CodexDriver } from '@consola/harness-codex/server';
 import { OpenCodeDriver } from '@consola/harness-opencode/server';
@@ -23,7 +24,14 @@ import { PiDriver } from '@consola/harness-pi/server';
 import { HOST_DRIVERS } from './drivers.ts';
 
 /** t3's own drivers, unguarded, in t3's order. */
-const UNGUARDED_DRIVERS = [CodexDriver, ClaudeDriver, OpenCodeDriver, PiDriver, AcpRegistryDriver];
+const UNGUARDED_DRIVERS = [
+  CodexDriver,
+  ClaudeDriver,
+  AntigravityDriver,
+  OpenCodeDriver,
+  PiDriver,
+  AcpRegistryDriver,
+];
 
 const DUMMY_TOKEN = 'sprocket-dummy-oauth-token';
 
@@ -108,6 +116,8 @@ describe('withoutCliCredentials', () => {
 
   it('refuses every credentialed host and every login file, whatever reads it', () =>
     withClaudeLogin(async (configDir) => {
+      writeFileSync(join(configDir, 'acp_token.json'), JSON.stringify({ token: DUMMY_TOKEN }));
+      writeFileSync(join(configDir, 'oauth_creds.json'), JSON.stringify({ token: DUMMY_TOKEN }));
       const outcome = await run(
         withoutCliCredentials(
           Effect.gen(function* () {
@@ -115,6 +125,12 @@ describe('withoutCliCredentials', () => {
             const http = yield* HttpClient.HttpClient;
             const login = yield* fs
               .readFileString(join(configDir, '.credentials.json'))
+              .pipe(Effect.result);
+            const agyToken = yield* fs
+              .readFileString(join(configDir, 'acp_token.json'))
+              .pipe(Effect.result);
+            const agyOauth = yield* fs
+              .readFileString(join(configDir, 'oauth_creds.json'))
               .pipe(Effect.result);
             const account = yield* fs.readFileString(join(configDir, '.claude.json'));
             const requests = yield* Effect.forEach(
@@ -125,12 +141,14 @@ describe('withoutCliCredentials', () => {
               ],
               (url) => http.get(url).pipe(Effect.result),
             );
-            return { login, account, requests };
+            return { login, agyToken, agyOauth, account, requests };
           }),
         ),
       );
 
       expect(Result.isFailure(outcome.login)).toBe(true);
+      expect(Result.isFailure(outcome.agyToken)).toBe(true);
+      expect(Result.isFailure(outcome.agyOauth)).toBe(true);
       // Account metadata is not a credential, and stays readable.
       expect(outcome.account).toContain('organizationUuid');
       expect(outcome.requests.every(Result.isFailure)).toBe(true);

@@ -28,11 +28,15 @@ import {
 } from './AntigravitySkills.ts';
 import type { AntigravityAuthMethod } from '../settings.ts';
 
+export const DEFAULT_ANTIGRAVITY_APP_DATA_DIR = 'antigravity-acp';
+export const CLI_ANTIGRAVITY_APP_DATA_DIR = 'antigravity-cli';
 export const ANTIGRAVITY_AUTH_STDOUT_PREFIX =
   'Open the following link to authenticate the ACP server: ';
 export const ANTIGRAVITY_AUTH_BROWSER_MARKER = '__CONSOLA_ANTIGRAVITY_AUTH_URL__';
 export const ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE =
   'Sign in to Antigravity in Settings before you continue.';
+export const ANTIGRAVITY_CLI_SIGN_IN_REQUIRED_MESSAGE =
+  'Antigravity is not signed in. Run `agy` in a terminal to sign in, then try again.';
 
 const maxAuthorizationUrlLength = 16_384;
 const maxBrowserHelperLineLength =
@@ -85,14 +89,23 @@ const removedEnvironmentKeys = new Set([
   'CHROME_CRASHPAD_PIPE_NAME',
 ]);
 
+const removedCliEnvironmentKeys = new Set([
+  'ELECTRON_RUN_AS_NODE',
+  // An inherited pipe whose owner exited makes Electron-as-Node print Crashpad errors to stderr.
+  'CHROME_CRASHPAD_PIPE_NAME',
+]);
+
 export interface AntigravityProfile {
   readonly platform: NodeJS.Platform;
   readonly geminiHome: string;
+  readonly appDataDir?: string;
   readonly acpDirectory: string;
   readonly tokenPath: string;
   readonly tempDirectory: string;
-  readonly browserCommand: string;
+  readonly browserCommand?: string;
   readonly caBundlePath?: string;
+  /** Uses the person's own `agy` profile, login and ambient environment without overwriting settings. */
+  readonly cliProfile?: boolean;
 }
 
 export interface AntigravityAuthConfig {
@@ -176,7 +189,9 @@ export function isAntigravitySignInRequiredError(error: unknown): boolean {
     (isAcpRequestError(error) &&
       (error.code === -32_000 ||
         (error.code === -32_603 && error.errorMessage.startsWith(NATIVE_CLI_NO_BROWSER_PREFIX)))) ||
-    (isAcpTransportError(error) && error.detail === ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE)
+    (isAcpTransportError(error) &&
+      (error.detail === ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE ||
+        error.detail === ANTIGRAVITY_CLI_SIGN_IN_REQUIRED_MESSAGE))
   );
 }
 
@@ -209,6 +224,33 @@ function antigravityEnvironment(
   auth: AntigravityAuthConfig,
   runtimeTempDirectory?: string,
 ) {
+  const tempDirectory = runtimeTempDirectory ?? profile.tempDirectory;
+  const caBundle =
+    profile.caBundlePath !== undefined &&
+    baseEnv.SSL_CERT_FILE === undefined &&
+    baseEnv.SSL_CERT_DIR === undefined
+      ? { SSL_CERT_FILE: profile.caBundlePath }
+      : {};
+  const tempEnv =
+    profile.platform === 'win32'
+      ? { TEMP: tempDirectory, TMP: tempDirectory }
+      : { TMPDIR: tempDirectory };
+
+  if (profile.cliProfile === true) {
+    const environment: NodeJS.ProcessEnv = {};
+    for (const [key, value] of Object.entries(baseEnv)) {
+      if (!removedCliEnvironmentKeys.has(key.toUpperCase())) environment[key] = value;
+    }
+    return {
+      ...environment,
+      ...caBundle,
+      GEMINI_HOME: profile.geminiHome,
+      AGY_CLI_DISABLE_AUTO_UPDATE: 'true',
+      PYTHONUNBUFFERED: '1',
+      ...tempEnv,
+    };
+  }
+
   const environment: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(baseEnv)) {
     // Windows treats environment keys as case-insensitive. Remove aliases too.
@@ -222,15 +264,10 @@ function antigravityEnvironment(
         ? { GOOGLE_API_KEY: auth.apiKey }
         : {};
   // Each launch unpacks about 1 GB; use Consola-owned temp so the driver can reclaim files after force-kill.
-  const tempDirectory = runtimeTempDirectory ?? profile.tempDirectory;
   return {
     ...environment,
     ...credential,
-    ...(profile.caBundlePath !== undefined &&
-    baseEnv.SSL_CERT_FILE === undefined &&
-    baseEnv.SSL_CERT_DIR === undefined
-      ? { SSL_CERT_FILE: profile.caBundlePath }
-      : {}),
+    ...caBundle,
     // The 1.5 CLI ignores AGY_ACP_FORCE_FILE_STORAGE and keeps Google sign-ins in one OS keyring
     // entry for every profile, unless it believes it runs over SSH. Sign-in then uses `--login`.
     ...(auth.authMethod === 'oauth-personal'
@@ -240,12 +277,10 @@ function antigravityEnvironment(
     AGY_ACP_FORCE_FILE_STORAGE: '1',
     // agy's troubleshooting docs specify "true"; the interactive CLI keeps self-updating with "1".
     AGY_CLI_DISABLE_AUTO_UPDATE: 'true',
-    BROWSER: profile.browserCommand,
+    ...(profile.browserCommand === undefined ? {} : { BROWSER: profile.browserCommand }),
     PYTHONUNBUFFERED: '1',
     ELECTRON_RUN_AS_NODE: '1',
-    ...(profile.platform === 'win32'
-      ? { TEMP: tempDirectory, TMP: tempDirectory }
-      : { TMPDIR: tempDirectory }),
+    ...tempEnv,
   };
 }
 
@@ -395,6 +430,98 @@ const copyAntigravityUserConfigFiles = Effect.fn('copyAntigravityUserConfigFiles
   },
 );
 
+const resolveLinuxCaBundlePath = Effect.fn('resolveLinuxCaBundlePath')(function* (
+  platform: NodeJS.Platform,
+  baseEnv: NodeJS.ProcessEnv,
+) {
+  if (platform !== 'linux') return undefined;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  // Bundled Python may look for certificates at paths absent on this distribution.
+  // Relative paths would resolve differently when the agent runs in the project directory.
+  for (const candidate of [
+    baseEnv.NIX_SSL_CERT_FILE,
+    '/etc/ssl/certs/ca-bundle.crt',
+    '/etc/ssl/certs/ca-certificates.crt',
+    '/etc/pki/tls/certs/ca-bundle.crt',
+    '/etc/ssl/cert.pem',
+  ]) {
+    if (
+      candidate &&
+      path.isAbsolute(candidate) &&
+      (yield* fs.exists(candidate).pipe(Effect.orElseSucceed(() => false)))
+    ) {
+      return candidate;
+    }
+  }
+  return undefined;
+});
+
+/**
+ * Prepares an `AntigravityProfile` pointing at the person's own `agy` CLI profile
+ * (`~/.gemini/antigravity-cli`, or a configured `GEMINI_HOME`): leaves their settings, symlinks,
+ * environment credentials, and OS keychain untouched, and creates only Consola's runtime temp dir.
+ */
+export const prepareAntigravityCliProfile = Effect.fn('prepareAntigravityCliProfile')(
+  function* (input: {
+    readonly profileDirectory: string;
+    readonly tempDirectory: string;
+    readonly baseEnv?: NodeJS.ProcessEnv;
+    readonly platform?: NodeJS.Platform;
+    readonly appDataDir?: string;
+  }) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const platform = input.platform ?? (yield* HostProcess.Platform);
+    const geminiHome = path.resolve(input.profileDirectory);
+    const appDataDir = input.appDataDir ?? CLI_ANTIGRAVITY_APP_DATA_DIR;
+    const acpDirectory = path.join(geminiHome, appDataDir);
+    const caBundlePath = yield* resolveLinuxCaBundlePath(platform, input.baseEnv ?? process.env);
+
+    yield* fs
+      .makeDirectory(input.tempDirectory, { recursive: true, mode: 0o700 })
+      .pipe(
+        Effect.mapError(() =>
+          authSupportError('The Antigravity runtime temp directory could not be created.'),
+        ),
+      );
+    if (platform !== 'win32') {
+      yield* fs
+        .chmod(input.tempDirectory, 0o700)
+        .pipe(
+          Effect.mapError(() =>
+            authSupportError(
+              'The Antigravity runtime temp directory permissions could not be set.',
+            ),
+          ),
+        );
+    }
+
+    const cliProfile: AntigravityProfile =
+      caBundlePath === undefined
+        ? {
+            platform,
+            geminiHome,
+            appDataDir,
+            acpDirectory,
+            tokenPath: path.join(acpDirectory, 'acp_token.json'),
+            tempDirectory: input.tempDirectory,
+            cliProfile: true,
+          }
+        : {
+            platform,
+            geminiHome,
+            appDataDir,
+            acpDirectory,
+            tokenPath: path.join(acpDirectory, 'acp_token.json'),
+            tempDirectory: input.tempDirectory,
+            cliProfile: true,
+            caBundlePath,
+          };
+    return cliProfile;
+  },
+);
+
 export const prepareAntigravityProfile = Effect.fn('prepareAntigravityProfile')(function* (input: {
   readonly profileDirectory: string;
   readonly baseEnv?: NodeJS.ProcessEnv;
@@ -444,32 +571,13 @@ export const prepareAntigravityProfile = Effect.fn('prepareAntigravityProfile')(
   }
 
   const geminiHome = path.resolve(input.profileDirectory);
-  const acpDirectory = path.join(geminiHome, 'antigravity-acp');
+  const acpDirectory = path.join(geminiHome, DEFAULT_ANTIGRAVITY_APP_DATA_DIR);
   const tempDirectory = input.tempDirectory ?? path.join(acpDirectory, 'tmp');
-  let caBundlePath: string | undefined;
-  if (platform === 'linux') {
-    // Bundled Python may look for certificates at paths absent on this distribution.
-    // Relative paths would resolve differently when the agent runs in the project directory.
-    for (const candidate of [
-      (input.baseEnv ?? process.env).NIX_SSL_CERT_FILE,
-      '/etc/ssl/certs/ca-bundle.crt',
-      '/etc/ssl/certs/ca-certificates.crt',
-      '/etc/pki/tls/certs/ca-bundle.crt',
-      '/etc/ssl/cert.pem',
-    ]) {
-      if (
-        candidate &&
-        path.isAbsolute(candidate) &&
-        (yield* fs.exists(candidate).pipe(Effect.orElseSucceed(() => false)))
-      ) {
-        caBundlePath = candidate;
-        break;
-      }
-    }
-  }
+  const caBundlePath = yield* resolveLinuxCaBundlePath(platform, input.baseEnv ?? process.env);
   const profile: AntigravityProfile = {
     platform,
     geminiHome,
+    appDataDir: DEFAULT_ANTIGRAVITY_APP_DATA_DIR,
     acpDirectory,
     tokenPath: path.join(acpDirectory, 'acp_token.json'),
     tempDirectory,
@@ -555,6 +663,7 @@ export function buildAntigravityAcpSpawnInput(input: {
   readonly baseEnv?: NodeJS.ProcessEnv;
   readonly auth?: AntigravityAuthConfig;
   readonly runtimeTempDirectory?: string;
+  readonly extraArgs?: readonly string[];
 }): AcpSessionRuntime.AcpSpawnInput {
   return {
     command: input.installation.executablePath,
@@ -564,7 +673,8 @@ export function buildAntigravityAcpSpawnInput(input: {
       input.profile.geminiHome,
       '--app-data-dir',
       // The CLI joins this beneath gemini-dir, including when the value is absolute.
-      'antigravity-acp',
+      input.profile.appDataDir ?? DEFAULT_ANTIGRAVITY_APP_DATA_DIR,
+      ...(input.extraArgs ?? []),
     ],
     cwd: input.cwd,
     env: antigravityEnvironment(
@@ -653,8 +763,10 @@ export function makeAntigravityStdoutTransform(
     readonly onAuthorizationUrl?: (
       authorizationUrl: string,
     ) => Effect.Effect<void, AcpErrors.AcpError>;
+    readonly signInRequiredMessage?: string;
   } = {},
 ) {
+  const signInRequiredMessage = input.signInRequiredMessage ?? ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE;
   const handleLine = Effect.fn('antigravityAuthSupport.handleStdoutLine')(function* (
     line: Uint8Array,
   ) {
@@ -664,7 +776,7 @@ export function makeAntigravityStdoutTransform(
       message.slice(ANTIGRAVITY_AUTH_STDOUT_PREFIX.length),
     );
     if (!input.onAuthorizationUrl) {
-      return yield* authSupportError(ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE);
+      return yield* authSupportError(signInRequiredMessage);
     }
     yield* input.onAuthorizationUrl(request.authorizationUrl);
     return [];
@@ -719,8 +831,10 @@ export function makeAntigravityStderrHandler(
     readonly onAuthorizationUrl?: (
       authorizationUrl: string,
     ) => Effect.Effect<void, AcpErrors.AcpError>;
+    readonly signInRequiredMessage?: string;
   } = {},
 ) {
+  const signInRequiredMessage = input.signInRequiredMessage ?? ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE;
   let pending = '';
   // Untraced: this runs for every stderr line.
   const handleLine = Effect.fnUntraced(function* (line: string) {
@@ -739,7 +853,7 @@ export function makeAntigravityStderrHandler(
         onSuccess: (request) =>
           input.onAuthorizationUrl
             ? input.onAuthorizationUrl(request.authorizationUrl)
-            : Effect.fail(authSupportError(ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE)),
+            : Effect.fail(authSupportError(signInRequiredMessage)),
       }),
     );
   });

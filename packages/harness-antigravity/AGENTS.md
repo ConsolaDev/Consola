@@ -15,14 +15,22 @@ Codex's, and moved here from the last copy of t3 (at t3's `c1bc3845`).
 It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
 `AGENTS.md`, "Licensing").
 
-**No host registers it.** The host's harness list (`packages/host/src/runtime/drivers.ts`)
-is unchanged, and nothing offers Antigravity to the runner; that is a later
-step. Nothing the host bundles reaches it: t3's `provider/builtInDrivers.ts`,
-which listed its driver, is gone, and the orchestration names no harness. Its
-`./testing` entry (`src/testing.ts`, for tests only: the fixtures and the
-harness `AntigravityProvider.test.ts` runs, in
-`server/AntigravityProvider.testkit.ts`, and `buildAntigravityModelsFromSession`)
-is what the orchestration's registry tests run Antigravity's provider on
+**`@consola/host` registers it.** The host's harness list
+(`packages/host/src/runtime/drivers.ts`) includes `AntigravityDriver`, and the
+machine host runs it on the desktop in CLI-profile mode (`useCliProfile: true`):
+it resolves the person's own installed `agy` CLI (`skipManaged: true`,
+`allowAnyOverrideName: true`), uses their existing profile (`homePath` or
+`GEMINI_HOME` or `~/.gemini`) with `--app-data-dir antigravity-cli`, preserves
+ambient auth environment variables without overwriting `settings.json` or
+spoofing `SSH_CONNECTION`, skips eager `authenticate` so `agy acp` uses its
+native silent sign-in (failing with CLI sign-in instructions when signed out),
+forwards `launchArgs`, and runs a one-shot background `refreshModels()` on
+startup so models and modes populate before the first turn. The session host's
+CLI does not offer Antigravity to cloud sandboxes. Its `./testing` entry
+(`src/testing.ts`, for tests only: the fixtures and the harness
+`AntigravityProvider.test.ts` runs, in `server/AntigravityProvider.testkit.ts`,
+and `buildAntigravityModelsFromSession`) is what the orchestration's registry
+tests run Antigravity's provider on
 (`packages/orchestration/src/provider/ProviderRegistry.antigravity.test.ts`:
 the cases of t3's test that merge its snapshots through `mergeProviderSnapshot`,
 which this package's own tests leave out).
@@ -38,12 +46,15 @@ which this package's own tests leave out).
   no I/O.
 - **The server side**: `src/server.ts` (`./server`) and `src/server/`, Node code.
   `./server` exports what a host registers Antigravity with: `AntigravityDriver`
-  (with `AntigravityDriverEnv`), and three modules as namespaces,
-  `AntigravityAdapterV2`, `AntigravityInstallation` and `AntigravityUsage`. A host
-  that registers it provides, beside `ProviderHost` and the services the driver's
-  env names, `AntigravityInstallation.AntigravityInstallation.layer` (the managed
-  runtime, which reads `ProviderHost`'s base folder, settings and compatibility)
-  and `AntigravityUsage.layer` (the usage reader's service).
+  (with `AntigravityDriverEnv`), `readAntigravityFolderFiles` and
+  `ANTIGRAVITY_FOLDER_FILES` (workspace hooks, plugins, rules, skills and
+  instruction files `agy acp` loads, for the machine host's folder-trust
+  prompt), and three modules as namespaces, `AntigravityAdapterV2`,
+  `AntigravityInstallation` and `AntigravityUsage`. A host that registers it
+  provides, beside `ProviderHost` and the services the driver's env names,
+  `AntigravityInstallation.AntigravityInstallation.layerLazy` (or `.layer`; the
+  lazy layer touches nothing in the managed directory until an Antigravity
+  instance asks for it) and `AntigravityUsage.layer` where usage is scanned.
 
 The server side's files, each under t3's name:
 

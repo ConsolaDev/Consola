@@ -24,11 +24,13 @@ import * as Path from 'effect/Path';
 import * as Redacted from 'effect/Redacted';
 import * as Schema from 'effect/Schema';
 import * as Stream from 'effect/Stream';
+import * as TestClock from 'effect/testing/TestClock';
 import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 
 import * as AntigravityInstallation from './AntigravityInstallation.ts';
 import {
   ANTIGRAVITY_AUTH_STDOUT_PREFIX,
+  ANTIGRAVITY_CLI_SIGN_IN_REQUIRED_MESSAGE,
   resolveAntigravityInstanceDirectories,
 } from './antigravityAuthSupport.ts';
 import * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEventLoggers';
@@ -876,6 +878,104 @@ it.layer(layerTest)('AntigravityDriver', (it) => {
           }),
         );
         expect(levelOf(yield* h.instance.snapshot.getSnapshot, 'gemini-test-low')).toBe('high');
+        yield* h.assertClosed;
+      }),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    'runs with useCliProfile against the CLI profile, skips eager authenticate, forwards launchArgs, and populates models before the first turn',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const cliHome = yield* fs.makeTempDirectoryScoped({ prefix: 'consola-ag-cli-home-' });
+        const cliAppDir = path.join(cliHome, 'antigravity-cli');
+        yield* fs.makeDirectory(cliAppDir, { recursive: true });
+        yield* fs.writeFileString(path.join(cliAppDir, 'settings.json'), '{"user":true}\n');
+
+        const h = yield* makeHarness({
+          config: {
+            useCliProfile: true,
+            homePath: cliHome,
+            launchArgs: '--sandbox',
+          },
+          environment: [
+            { name: 'GEMINI_API_KEY', value: 'ambient-key' },
+            { name: 'ELECTRON_RUN_AS_NODE', value: '1' },
+          ],
+        });
+
+        // Background initial refresh populates models and thinking levels before any turn starts.
+        let snapshot = yield* h.instance.snapshot.getSnapshot;
+        for (let attempt = 0; attempt < 200 && snapshot.models.length === 0; attempt += 1) {
+          yield* Effect.sleep('50 millis').pipe(TestClock.withLive);
+          snapshot = yield* h.instance.snapshot.getSnapshot;
+        }
+        expect(snapshot.models.length).toBeGreaterThan(0);
+        expect(snapshot.auth.status).toBe('authenticated');
+
+        // Uses the person's CLI profile without overwriting settings, spoofing SSH, overriding
+        // BROWSER with the OAuth helper, or leaking ELECTRON_RUN_AS_NODE.
+        expect(yield* fs.readFileString(path.join(cliAppDir, 'settings.json'))).toBe(
+          '{"user":true}\n',
+        );
+        const agentLaunch = h.launches.find((launch) => launch.command === h.first.executablePath);
+        expect(agentLaunch).toBeDefined();
+        expect(agentLaunch?.args).toContain('--app-data-dir');
+        expect(agentLaunch?.args).toContain('antigravity-cli');
+        expect(agentLaunch?.args).toContain('--sandbox');
+        expect(agentLaunch?.profileDirectory).toBe(cliHome);
+        expect(agentLaunch?.geminiApiKey).toBe('ambient-key');
+        expect(agentLaunch?.environment.SSH_CONNECTION).toBeUndefined();
+        expect(agentLaunch?.environment.ELECTRON_RUN_AS_NODE).toBeUndefined();
+        expect(agentLaunch?.environment.BROWSER).toBe('must-not-run');
+
+        // Did not send eager `authenticate` when using the existing CLI login.
+        const requests = yield* h.readRequests;
+        expect(requests.some((request) => request.method === 'authenticate')).toBe(false);
+        expect(requests.some((request) => request.method === 'session/new')).toBe(true);
+        // Wait for the forked initial refresh's scope finalizers (process exit + temp dir removal).
+        for (let attempt = 0; attempt < 100; attempt += 1) {
+          const remaining = yield* Effect.forEach(h.launches, (launch) =>
+            launch.cwd ? fs.exists(launch.cwd) : Effect.succeed(false),
+          );
+          if (remaining.every((exists) => !exists)) break;
+          yield* Effect.sleep('25 millis').pipe(TestClock.withLive);
+        }
+        yield* h.assertClosed;
+      }),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    'reports CLI sign-in instructions when useCliProfile encounters an unauthenticated agy CLI',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const cliHome = yield* fs.makeTempDirectoryScoped({ prefix: 'consola-ag-cli-signedout-' });
+        const h = yield* makeHarness({
+          config: {
+            useCliProfile: true,
+            homePath: cliHome,
+          },
+          environment: [{ name: 'CONSOLA_ACP_REQUIRE_AUTH', value: '1' }],
+        });
+
+        const failure = yield* h.refresh().pipe(Effect.flip);
+        expect(failure.detail).toBe(ANTIGRAVITY_CLI_SIGN_IN_REQUIRED_MESSAGE);
+
+        const snapshot = yield* h.instance.snapshot.getSnapshot;
+        expect(snapshot.auth.status).toBe('unauthenticated');
+        expect(snapshot.message).toBe(ANTIGRAVITY_CLI_SIGN_IN_REQUIRED_MESSAGE);
+
+        const requests = yield* h.readRequests;
+        expect(requests.some((request) => request.method === 'authenticate')).toBe(false);
+        for (let attempt = 0; attempt < 100; attempt += 1) {
+          const remaining = yield* Effect.forEach(h.launches, (launch) =>
+            launch.cwd ? fs.exists(launch.cwd) : Effect.succeed(false),
+          );
+          if (remaining.every((exists) => !exists)) break;
+          yield* Effect.sleep('25 millis').pipe(TestClock.withLive);
+        }
         yield* h.assertClosed;
       }),
   );

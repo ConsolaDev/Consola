@@ -204,6 +204,7 @@ interface AntigravityProviderOptions {
   readonly supportsTextGeneration: Effect.Effect<boolean>;
   readonly maintenanceCapabilities?: ProviderMaintenanceCapabilities;
   readonly auth?: { readonly type: string; readonly label: string };
+  readonly signInMessage?: string;
   /** Modes the last session advertised, saved because initialize alone does not report them. */
   readonly rememberedRuntimeModes?: readonly RuntimeMode[];
   readonly rememberRuntimeModes?: (modes: readonly RuntimeMode[]) => Effect.Effect<void>;
@@ -232,9 +233,11 @@ export const makeAntigravityProvider = Effect.fn('makeAntigravityProvider')(func
 ) {
   const usesCredentials =
     options.auth?.type === 'gemini-api-key' || options.auth?.type === 'agent-platform';
-  const signInMessage = usesCredentials
-    ? `Connect with ${options.auth.label} to use Antigravity and load models.`
-    : SIGN_IN_MESSAGE;
+  const signInMessage =
+    options.signInMessage ??
+    (usesCredentials
+      ? `Connect with ${options.auth.label} to use Antigravity and load models.`
+      : SIGN_IN_MESSAGE);
   const authUncheckedMessage = usesCredentials
     ? `Antigravity is installed. Connect with ${options.auth.label} to load models.`
     : AUTH_UNCHECKED_MESSAGE;

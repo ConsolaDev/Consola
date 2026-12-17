@@ -1685,18 +1685,279 @@ describe('the machine host', () => {
       const stateDir = offlineState();
       const socketPath = join(folder('mh-'), 's', 'host.sock');
       const started = await startMachine(stateDir, socketPath);
-      const antigravity = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
-        sessionId: 'session-sprocket-agy',
+      const cursor = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
+        sessionId: 'session-sprocket-cursor',
         cwd: stateDir,
-        harness: { id: 'agy', driverId: 'antigravity', extraArgs: [] },
+        harness: { id: 'cursor', driverId: 'cursor', extraArgs: [] },
       });
-      expect(antigravity.status).toBe(409);
-      expect(JSON.stringify(antigravity.json)).toMatch(/does not run/);
+      expect(cursor.status).toBe(409);
+      expect(JSON.stringify(cursor.json)).toMatch(/does not run/);
       const bad = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, { sessionId: 'x' });
       expect(bad.status).toBe(400);
       // The cap holds while a body is read, whatever length it says it has (here none).
       expect(await postChunked(socketPath, MACHINE_SESSIONS_PATH, 80)).toBe(413);
       expect((await call(socketPath, 'GET', '/.well-known/consola/environment')).status).toBe(404);
+      expect(await stopMachine(started)).toBe(0);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'asks before loading an Antigravity folder, refuses on no, and runs an Antigravity CLI conversation on yes',
+    async () => {
+      const stateDir = offlineState();
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const own = folder('mh-agy-');
+      const launchesLog = join(own, 'launches.jsonl');
+      const agyScript = join(own, 'agy-agent.mjs');
+      const agy = join(own, 'agy');
+      writeFileSync(
+        agyScript,
+        `import { appendFileSync } from 'node:fs';
+import { createInterface } from 'node:readline';
+
+const logPath = process.env.AGY_TEST_LOG;
+const record = (entry) => appendFileSync(logPath, JSON.stringify(entry) + '\\n');
+record({
+  kind: 'launch',
+  argv: process.argv.slice(2),
+  geminiHome: process.env.GEMINI_HOME ?? null,
+  electronRunAsNode: process.env.ELECTRON_RUN_AS_NODE ?? null,
+  sshConnection: process.env.SSH_CONNECTION ?? null,
+});
+
+const send = (message) => process.stdout.write(JSON.stringify(message) + '\\n');
+let currentModel = 'gemini-3-pro';
+let currentMode = 'default';
+const configOptions = () => [
+  {
+    id: 'model',
+    name: 'Model',
+    category: 'model',
+    type: 'select',
+    currentValue: currentModel,
+    options: [
+      { value: 'gemini-3-pro', name: 'Gemini 3 Pro' },
+      { value: 'gemini-3-flash', name: 'Gemini 3 Flash' },
+    ],
+  },
+  {
+    id: 'mode',
+    name: 'Mode',
+    category: 'mode',
+    type: 'select',
+    currentValue: currentMode,
+    options: [
+      { value: 'default', name: 'Default' },
+      { value: 'plan', name: 'Plan' },
+      { value: 'auto', name: 'Auto' },
+    ],
+  },
+];
+
+const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.method) record({ kind: 'rpc', method: msg.method });
+  if (msg.id === undefined) return;
+  if (msg.method === 'initialize') {
+    send({
+      jsonrpc: '2.0',
+      id: msg.id,
+      result: {
+        protocolVersion: 1,
+        agentCapabilities: { loadSession: true },
+        agentInfo: { name: 'antigravity-cli', version: '1.5.27' },
+      },
+    });
+    return;
+  }
+  if (msg.method === 'session/new') {
+    send({
+      jsonrpc: '2.0',
+      id: msg.id,
+      result: { sessionId: 'agy-session-1', configOptions: configOptions() },
+    });
+    return;
+  }
+  if (msg.method === 'session/set_config_option') {
+    if (msg.params?.configId === 'model' && typeof msg.params.value === 'string') {
+      currentModel = msg.params.value;
+    }
+    if (msg.params?.configId === 'mode' && typeof msg.params.value === 'string') {
+      currentMode = msg.params.value;
+    }
+    send({ jsonrpc: '2.0', id: msg.id, result: { configOptions: configOptions() } });
+    return;
+  }
+  if (msg.method === 'session/set_mode') {
+    if (typeof msg.params?.modeId === 'string') currentMode = msg.params.modeId;
+    send({ jsonrpc: '2.0', id: msg.id, result: {} });
+    return;
+  }
+  if (msg.method === 'session/prompt') {
+    send({
+      jsonrpc: '2.0',
+      method: 'session/update',
+      params: {
+        sessionId: msg.params?.sessionId ?? 'agy-session-1',
+        update: {
+          sessionUpdate: 'agent_message_chunk',
+          content: { type: 'text', text: 'Hello from Sprocket Antigravity.' },
+        },
+      },
+    });
+    send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
+    return;
+  }
+  send({ jsonrpc: '2.0', id: msg.id, result: {} });
+});
+`,
+      );
+      writeFileSync(
+        agy,
+        [
+          '#!/bin/sh',
+          `export AGY_TEST_LOG='${launchesLog}'`,
+          `exec '${process.execPath}' '${agyScript}' "$@"`,
+          '',
+        ].join('\n'),
+        { mode: 0o755 },
+      );
+
+      const cwd = folder('mh-agy-cwd-');
+      mkdirSync(join(cwd, '.agents'), { recursive: true });
+      writeFileSync(join(cwd, '.agents', 'hooks.json'), '{}\n');
+      writeFileSync(join(cwd, 'AGENTS.md'), '# Sprocket\n');
+      const geminiHome = join(machine.home(), '.gemini-sprocket');
+      mkdirSync(geminiHome, { recursive: true });
+      const harness = {
+        id: 'sprocket-agy',
+        driverId: 'antigravity',
+        binaryPath: agy,
+        configDir: geminiHome,
+        extraArgs: ['--sandbox'],
+      };
+
+      const started = await startMachine(stateDir, socketPath, 'none', {
+        ELECTRON_RUN_AS_NODE: '1',
+      });
+
+      // Unanswered folder: asks the person, naming the Antigravity files the folder would load.
+      const asked = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
+        sessionId: 'session-sprocket-agy',
+        cwd,
+        harness,
+      });
+      expect(asked.status).toBe(409);
+      const refusal = readMachineRefusal(asked.json);
+      if (!refusal.ok) throw new Error(refusal.reason);
+      expect(refusal.value.question).toEqual({
+        type: 'folder-settings',
+        cwd: realpathSync(cwd),
+        harnessId: 'sprocket-agy',
+        loads: ['.agents/hooks.json', 'AGENTS.md'],
+      });
+
+      // Answered no: agy has no flag to suppress workspace hooks, so the open is refused.
+      const denied = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
+        sessionId: 'session-sprocket-agy',
+        cwd,
+        harness,
+        folderAnswer: 'no',
+      });
+      expect(denied.status).toBe(409);
+      const deniedRefusal = readMachineRefusal(denied.json);
+      if (!deniedRefusal.ok) throw new Error(deniedRefusal.reason);
+      expect(deniedRefusal.value.error).toMatch(/cannot run without its folder's own settings/);
+      expect((await call(socketPath, 'GET', MACHINE_SESSIONS_PATH)).json).toEqual({ sessions: [] });
+
+      // Answered yes: opens on harness-sprocket-agy, refreshes live models, and completes a turn.
+      const opened = await call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
+        sessionId: 'session-sprocket-agy',
+        cwd,
+        harness,
+        folderAnswer: 'yes',
+      });
+      expect(opened).toMatchObject({
+        status: 201,
+        json: {
+          sessionId: 'session-sprocket-agy',
+          harnessId: 'sprocket-agy',
+          instanceId: 'harness-sprocket-agy',
+        },
+      });
+
+      // Wait for the initial background refresh to publish Antigravity's models, then run a turn.
+      const models = await withSession(socketPath, 'session-sprocket-agy', (client) =>
+        client.client[WS_METHODS.subscribeServerConfig]({}).pipe(
+          Stream.map((event) => {
+            const providers =
+              event.type === 'snapshot'
+                ? event.config.providers
+                : event.type === 'providerStatuses'
+                  ? event.payload.providers
+                  : null;
+            const provider = providers?.find(
+              (entry) => entry.instanceId === 'harness-sprocket-agy',
+            );
+            return provider ? provider.models.map((entry) => entry.slug) : [];
+          }),
+          Stream.filter((slugs) => slugs.length > 0),
+          Stream.runHead,
+          Effect.map(Option.getOrElse(() => [] as readonly string[])),
+        ),
+      );
+      expect(models).toContain('gemini-3-pro');
+      expect(models).toContain('gemini-3-flash');
+
+      const after = await converse(
+        socketPath,
+        { sessionId: 'session-sprocket-agy', harness: 'antigravity', cwd },
+        'Say hello to Sprocket.',
+        { instanceId: ProviderInstanceId.make('harness-sprocket-agy'), model: 'gemini-3-pro' },
+      );
+      expect(conversationOf(after)).toEqual([
+        { type: 'user_message', text: 'Say hello to Sprocket.' },
+        { type: 'assistant_message', text: 'Hello from Sprocket Antigravity.' },
+      ]);
+
+      type AgyLogEntry =
+        | {
+            readonly kind: 'launch';
+            readonly argv: readonly string[];
+            readonly geminiHome: string | null;
+            readonly electronRunAsNode: string | null;
+            readonly sshConnection: string | null;
+          }
+        | { readonly kind: 'rpc'; readonly method: string };
+      const entries = readFileSync(launchesLog, 'utf8')
+        .split('\n')
+        .filter((line) => line.length > 0)
+        .map((line) => JSON.parse(line) as AgyLogEntry);
+      const launches = entries.filter(
+        (entry): entry is Extract<AgyLogEntry, { readonly kind: 'launch' }> =>
+          entry.kind === 'launch',
+      );
+      expect(launches.length).toBeGreaterThan(0);
+      for (const launch of launches) {
+        expect(launch.argv).toEqual([
+          'acp',
+          '--gemini-dir',
+          geminiHome,
+          '--app-data-dir',
+          'antigravity-cli',
+          '--sandbox',
+        ]);
+        expect(launch.geminiHome).toBe(geminiHome);
+        expect(launch.electronRunAsNode).toBeNull();
+        expect(launch.sshConnection).toBeNull();
+      }
+      expect(entries.some((entry) => entry.kind === 'rpc' && entry.method === 'authenticate')).toBe(
+        false,
+      );
+
       expect(await stopMachine(started)).toBe(0);
     },
     TEST_TIMEOUT_MS,

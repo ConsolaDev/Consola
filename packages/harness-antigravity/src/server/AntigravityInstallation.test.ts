@@ -1684,4 +1684,54 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))('Antigravity inst
         }
       }),
   );
+
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === 'win32')(
+    'supports allowAnyOverrideName and skipManaged for installed CLI profiles',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* fs
+          .makeTempDirectoryScoped({ prefix: 'consola-agy-cli-opts-' })
+          .pipe(Effect.flatMap((directory) => fs.realPath(directory)));
+        const externalDir = path.join(baseDir, 'bin');
+        const pathAgy = path.join(externalDir, 'agy');
+        const customWrapper = path.join(externalDir, 'agy-work-wrapper');
+        yield* fs.makeDirectory(externalDir);
+        yield* fs.writeFileString(pathAgy, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+        yield* fs.writeFileString(customWrapper, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+
+        const { installation } = yield* makeHarness({
+          baseDir,
+          path: externalDir,
+          previous: true,
+        });
+        yield* expectPreviousRelease(installation);
+
+        // Default resolve prefers managed and rejects non-agy basenames.
+        expect(yield* installation.resolve(customWrapper).pipe(Effect.flip)).toMatchObject({
+          operation: 'resolve',
+        });
+        expect(yield* installation.resolve(undefined, { PATH: externalDir })).toMatchObject({
+          source: 'managed',
+        });
+
+        // CLI-profile options accept custom wrappers and resolve PATH directly past managed releases.
+        expect(
+          yield* installation.resolve(customWrapper, undefined, { allowAnyOverrideName: true }),
+        ).toMatchObject({
+          executablePath: customWrapper,
+          source: 'override',
+          managedVersionDirectory: null,
+        });
+        expect(
+          yield* installation.resolve(undefined, { PATH: externalDir }, { skipManaged: true }),
+        ).toMatchObject({
+          executablePath: pathAgy,
+          source: 'path',
+          managedVersionDirectory: null,
+        });
+        yield* installation.remove();
+      }),
+  );
 });

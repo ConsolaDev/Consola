@@ -11,6 +11,7 @@ import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import type * as EffectAcpSchema from '@consola/acp-protocol/compat';
 
+import { DEFAULT_ANTIGRAVITY_APP_DATA_DIR } from './antigravityAuthSupport.ts';
 import { antigravityManagedPath, antigravityProfileRoot } from './AntigravityProfilePaths.ts';
 
 // CORTEX_STEP_TYPE_ERROR_MESSAGE in the native trajectory.
@@ -284,8 +285,6 @@ function turnFailure(
     : reusable(failure);
 }
 
-const conversationSegments = ['antigravity-acp', 'conversations'];
-
 /**
  * Antigravity reports an upstream API failure as a chat message and `end_turn`. Its
  * session log ends that turn with an error step, so the check reads only steps the
@@ -295,10 +294,12 @@ const conversationSegments = ['antigravity-acp', 'conversations'];
 export const watchAntigravityPromptOutcome = Effect.fn('AntigravityTurnOutcome.watch')(function* (
   profileDirectory: string,
   sessionId: string,
+  appDataDir = DEFAULT_ANTIGRAVITY_APP_DATA_DIR,
 ) {
   const typedOnly = (result: EffectAcpSchema.PromptResponse) =>
     DateTime.now.pipe(Effect.map((now) => turnFailure(result.stopReason, undefined, now)));
   if (!NATIVE_SESSION_ID.test(sessionId)) return typedOnly;
+  const conversationSegments = [appDataDir, 'conversations'] as const;
   const segments = [...conversationSegments, `${sessionId}.db`];
   const before = yield* Effect.tryPromise({
     try: async () => {

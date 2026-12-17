@@ -231,7 +231,7 @@ No ring of either program reaches the other's, and no core ring reaches either.
 To add a ring, add a row to `LAYERS` and a case to the table in
 `boundary.test.ts`. Test files are exempt from the layer rules.
 
-No file imports another `@consola/*` package, tests included, but eight, each by
+No file imports another `@consola/*` package, tests included, but nine, each by
 its own name or an entry point it exports, never a path inside it
 (`@consola/runner-protocol/dist/index.js` is refused): `@consola/runner-protocol`
 (MIT), what a runner, its cell (the cloud app) and the session hosts it starts
@@ -249,12 +249,14 @@ selection) every ring may name, and whose Node side
 provider host, `HostProcess`) the rings that run the runtime may (`runtime` and
 `adapters`, the session's two, `testing`, `session/bin.ts`), never a `core` ring; the
 harnesses the host registers, `@consola/harness-acp-registry`,
-`@consola/harness-claude`, `@consola/harness-codex`, `@consola/harness-opencode`
-and `@consola/harness-pi` (MIT; Claude and Codex forked out of t3's lifted
-server, the others out of `provider-acp-registry`, `provider-opencode` and
-`provider-pi`: `packages/harness-acp-registry/AGENTS.md`,
-`packages/harness-claude/AGENTS.md`, `packages/harness-codex/AGENTS.md`,
-`packages/harness-opencode/AGENTS.md`, `packages/harness-pi/AGENTS.md`), Node
+`@consola/harness-antigravity`, `@consola/harness-claude`,
+`@consola/harness-codex`, `@consola/harness-opencode` and `@consola/harness-pi`
+(MIT; Antigravity, Claude and Codex forked out of t3's lifted server, the others
+out of `provider-acp-registry`, `provider-opencode` and `provider-pi`:
+`packages/harness-acp-registry/AGENTS.md`,
+`packages/harness-antigravity/AGENTS.md`, `packages/harness-claude/AGENTS.md`,
+`packages/harness-codex/AGENTS.md`, `packages/harness-opencode/AGENTS.md`,
+`packages/harness-pi/AGENTS.md`), Node
 code which the same rings may name, never a `core` ring, each entry point by its own
 name (`@consola/harness-codex/server`; none has a root), an entry named
 `testing` staying a test kit (below, `HARNESSES` in `boundary.test.ts`;
@@ -306,9 +308,10 @@ What both programs run, and all they share:
 - the thread runtime and its composition (`runtime/threadRuntime.ts`,
   `runtime/orchestration.ts`): one t3 thread per session, over
   `@consola/orchestration` ("The thread runtime");
-- the harness registry (`runtime/drivers.ts`): the five harnesses the host
-  offers (Claude, Codex, OpenCode, Pi and the ACP registry), each from its
-  harness package and wrapped by `withoutCliCredentialsDriver`, never Cursor;
+- the harness registry (`runtime/drivers.ts`): the six harnesses the host
+  offers (Claude, Codex, Antigravity, OpenCode, Pi and the ACP registry), each
+  from its harness package and wrapped by `withoutCliCredentialsDriver`, never
+  Cursor;
 - the CLI-credentials guard (`runtime/credentials.ts`), which keeps Consola's
   harness code off a CLI's login ("The host never reads a CLI's login");
 - the stand-ins (`runtime/standIns.ts`, "Stand-ins");
@@ -416,8 +419,8 @@ projection of its own.
   for `thread.create`, its MCP layer in place of the stand-in, and what it opens
   once the thread is followed, whose threads become the handle's `children`;
   it answers the handle and what was added (`OpenedSession`).
-- `drivers.ts`: `HOST_DRIVERS`, t3's drivers for the five harnesses (never
-  Cursor; Antigravity's harness is not registered), each wrapped by
+- `drivers.ts`: `HOST_DRIVERS`, t3's drivers for the six harnesses (never
+  Cursor), each wrapped by
   `withoutCliCredentialsDriver`; `hostDriverFor`, the one of them a harness
   runs; each harness's default model; `titleModelSelection`, the text model a
   session host's open writes ("Titles" below); and what the orchestration,
@@ -1423,17 +1426,18 @@ host's own output.
 
 The orchestration names no harness (its `boundary.test.ts` walks every
 chain from its source), so what `threadRuntime.ts` reaches of the
-harnesses is what `drivers.ts` imports: Claude's, Codex's, OpenCode's, Pi's and
-the ACP registry's (with `@consola/harness-acp` beneath it). Before, t3's
-orchestration reached Cursor's harness and its SDK statically
+harnesses is what `drivers.ts` imports: Claude's, Codex's, Antigravity's,
+OpenCode's, Pi's and the ACP registry's (with `@consola/harness-acp` beneath
+Antigravity and the ACP registry). Before, t3's orchestration reached Cursor's
+harness and its SDK statically
 (`RunExecutionService.ts` → … → `provider/ProviderOrchestrationAdapterInfrastructure.ts`
 → `@consola/harness-cursor/server/CursorAgentSdk`, and `provider/builtInDrivers.ts`
 → every harness), and the bundle stubbed those modules. Neither file holds a
 harness now (`builtInDrivers.ts` is gone), so the bundle stubs nothing: it
 refuses any import of `@consola/harness-cursor` (`refuseCursor`), fails on any
 `@cursor/sdk` left in what it writes, and its test finds no module of a harness
-the host does not register (Cursor, Antigravity, Grok, Kiro, FX, Muse) among
-its inputs ("The bundle and the session template").
+the host does not register (Cursor, Grok, Kiro, FX, Muse) among its inputs
+("The bundle and the session template").
 
 ### Tests
 
@@ -1444,13 +1448,15 @@ isolate that process, not the runtime's options, in two layers:
   each test file is imported, so before any t3 module could read the
   environment, `HOME`, `USERPROFILE` and the XDG folders become a temporary
   home of the process's; every CLI config, login or install variable is
-  deleted (the ones t3's five drivers and the install probes read, listed in
+  deleted (the ones t3's six drivers and the install probes read, listed in
   `machine.ts` from their source: `CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
-  `OPENCODE_*`, `PI_CODING_AGENT_DIR`, `MISE_*`, `VP_HOME`, API keys, …, the
+  `GEMINI_HOME`, `ANTIGRAVITY_*`, `OPENCODE_*`, `PI_CODING_AGENT_DIR`,
+  `MISE_*`, `VP_HOME`, API keys, …, the
   variables of t3's that now carry Consola's names, `CONSOLA_THREAD_ID` and the rest,
   and every variable under t3's own test prefixes, `ANTHROPIC_`, `CLAUDE_`,
-  `CODEX_`, `OPENAI_`, `T3CODE_`); and `PATH` becomes a trap: fake `claude`,
-  `codex`, `opencode` and `pi` before `/usr/bin:/bin`. A CLI started outside a
+  `CODEX_`, `OPENAI_`, `GEMINI_`, `GOOGLE_`, `AGY_`, `T3CODE_`); and `PATH`
+  becomes a trap: fake `claude`, `codex`, `agy`, `opencode` and `pi` before
+  `/usr/bin:/bin`. A CLI started outside a
   test's own machine (from an environment copied as a module loaded, or by
   work that outlives a test) lands on the trap, and the test file fails.
 - **Each test** that composes the orchestration (`isolateMachine`,
@@ -2218,8 +2224,8 @@ own the same way.
   own modules (and `ws`'s optional `bufferutil` and `utf-8-validate`, required
   inside a `try`), and none of the runner's code: no file of `@consola/runner`
   or `@consola/sandbox`, and no E2B SDK (`session/bundle.test.ts`). Nor does it hold
-  a harness the host does not register (no Antigravity, so no reader of its
-  usage either) or `@napi-rs/keyring`, which t3 dropped before the last copy.
+  a harness the host does not register or `@napi-rs/keyring`, which t3 dropped
+  before the last copy.
   Its exceptions:
   - **External:** `@ff-labs/fff-node` (t3's workspace file search) and
     `ffi-rs` (the native bridge it loads). t3 requires both at run time with
@@ -2446,12 +2452,14 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   (`HarnessRecord`: `id`, `driverId`, `binaryPath?`, `configDir?`, `extraArgs`;
   `apps/desktop/docs/harnesses.md`, "Harnesses Are Launch Descriptions"), handed in with each open. `harnessInstanceOf` makes it
   t3's provider instance `harness-<id>` (never a default instance's id, which is a driver kind)
-  on its CLI's driver (`claude` → `claudeAgent`, `codex` → `codex`; Antigravity's, whose harness
-  the host does not register, is refused in words), with `binaryPath`, `homePath` (the config
-  folder: `CLAUDE_CONFIG_DIR` or `CODEX_HOME`) and `launchArgs` (the extra arguments as t3's
-  launch-argument text, each kept whole, `launchArgsOf`); for sessions that load nothing from
-  their folder (below, "Folder trust"), the instance `nofolder-<id>`, the same with its harness's
-  `withoutFolder` added (Claude's `settingSources: ["user"]`). A record that pins nothing leaves them
+  on its CLI's driver (`claude` → `claudeAgent`, `codex` → `codex`, `antigravity`
+  → `antigravity` with `useCliProfile: true`), with `binaryPath`, `homePath`
+  (the config folder: `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `GEMINI_HOME`) and
+  `launchArgs` (the extra arguments as t3's launch-argument text, each kept
+  whole, `launchArgsOf`); for sessions that load nothing from their folder
+  (below, "Folder trust"), the instance `nofolder-<id>`, the same with its
+  harness's `withoutFolder` added (Claude's `settingSources: ["user"]`). A record
+  that pins nothing leaves them
   empty, which t3 resolves as the ambient environment does (the CLI on the `PATH`, the inherited
   config folder). The open writes the instance into t3's settings (`providerInstances`) when it is
   not there as it is, and waits for t3's provider list to name it: the composition hydrates every
@@ -2501,11 +2509,15 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   `claude` there says so in the turn's error, in words (Claude's `ClaudeCodeNotFoundError`): Claude
   Code is not installed on the `PATH`, or at the record's binary path, and to install it or set the
   harness's binary path, rather than that a CLI exited.
-  The composition composes Codex's installation service built on its first use
-  (`CodexInstallation.layerLazy`): t3's runs `codex --version` from the `PATH` as it is
-  built, and the host's Codex, never a managed one, asks only for its compatibility policy, which
-  runs nothing. So the machine host runs no `codex` until a Codex harness is opened, and then only
-  that record's binary, with its config folder. Everything in "What `open` does" and "What a turn
+  The composition composes Codex's and Antigravity's installation services built
+  on first use (`CodexInstallation.layerLazy`, `AntigravityInstallation.layerLazy`):
+  Codex's runs `codex --version` from the `PATH` as it is built, and the host's
+  Codex, never a managed one, asks only for its compatibility policy, which runs
+  nothing; Antigravity's lazy layer touches nothing in its managed install
+  directory until an Antigravity instance resolves or acquires `agy`, and in
+  CLI-profile mode resolves the person's own binary directly (`skipManaged: true`).
+  So the machine host runs no `codex` or `agy` until such a harness is opened,
+  and then only that record's binary, with its config folder. Everything in "What `open` does" and "What a turn
   does on the person's machine" holds for each session.
 - **Folder trust.** A session loads its folder's own
   settings, hooks and MCP servers only where its harness's CLI already trusts the folder (the
@@ -2570,14 +2582,21 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
     record's binary its version (`codex --version`, from the home folder, with the record's
     config folder; kept per binary path until the binary's modification time or size changes, and
     not asked again for a session already open) and refuses, in words, a Codex older than that,
-    or one whose version it cannot read, rather than run on a gate it may not have. Whether Codex should be asked too, as Claude
-    is, is the owner's call.
+    or one whose version it cannot read, rather than run on a gate it may not have.
+  - **Antigravity** (`host`, no `withoutFolder`). `agy acp` loads workspace
+    `.agents/` hooks, plugins, MCP configs, rules and skills unconditionally
+    with no CLI trust prompt and has no flag to suppress them (seen with `agy`
+    1.5.27). So an open in an unanswered folder returns `409` with a
+    `FolderQuestion` listing what `agy` would load (`readAntigravityFolderFiles`);
+    on `yes` it opens on `harness-<id>` in CLI-profile mode, and on `no` the
+    open is refused in words (`cannot run without its folder's own settings`)
+    rather than running untrusted workspace hooks or MCP servers.
 
   A session with a tool policy never reaches the machine host: those stay terminal sessions,
   launched `--restricted` (`apps/desktop/docs/terminals.md`, "Never Type Into a Confirmation Menu").
 - **Settings of harnesses it does not register.** The settings file is the machine host's own, in
   its state folder, and only it writes instances there, from records of the drivers it runs: no
-  instance of a harness it does not register is ever in it, so `HOST_SETTINGS_FORMS` (all five
+  instance of a harness it does not register is ever in it, so `HOST_SETTINGS_FORMS` (all six
   registered harnesses) names every secret field it can hold. An unregistered harness's key in
   that file would be neither moved to the secret store nor redacted (`packages/orchestration/AGENTS.md`).
 - **The bundle.** `pnpm --filter @consola/host bundle:machine` (`scripts/bundle-machine.ts`)

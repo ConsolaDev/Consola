@@ -99,16 +99,25 @@ export interface AntigravityExecutable {
   readonly managedVersionDirectory: string | null;
 }
 
+export interface AntigravityResolveOptions {
+  /** Allow an explicit `binaryPath` override regardless of its filename (e.g. a wrapper script). */
+  readonly allowAnyOverrideName?: boolean;
+  /** Resolve the person's installed `agy` on `PATH` directly instead of preferring a managed release. */
+  readonly skipManaged?: boolean;
+}
+
 interface AntigravityInstallationService {
   readonly managedDirectory: string;
   readonly resolve: (
     binaryPath?: string,
     environment?: NodeJS.ProcessEnv,
+    options?: AntigravityResolveOptions,
   ) => Effect.Effect<AntigravityExecutable, AntigravityInstallationError>;
   /** Hold the lease until the spawned process has exited. */
   readonly acquire: (
     binaryPath?: string,
     environment?: NodeJS.ProcessEnv,
+    options?: AntigravityResolveOptions,
   ) => Effect.Effect<AntigravityExecutable, AntigravityInstallationError, Scope.Scope>;
   readonly compatibility: (
     version: string,
@@ -142,7 +151,36 @@ export class AntigravityInstallation extends Context.Service<
       });
     }),
   );
+  /**
+   * The same service, built on its first use (`makeLazyAntigravityInstallation`): for a host that
+   * may run Antigravity but touches nothing on disk until an Antigravity instance asks for it.
+   */
+  static readonly layerLazy = Layer.effect(
+    AntigravityInstallation,
+    Effect.gen(function* () {
+      const host = yield* ProviderHost.ProviderHost;
+      return yield* makeLazyAntigravityInstallation({
+        baseDir: host.paths.baseDir,
+        updateChecksEnabled: host.settings.get.pipe(
+          Effect.map((value) => value.enableProviderUpdateChecks),
+          Effect.orElseSucceed(() => false),
+        ),
+      });
+    }),
+  );
 }
+
+const managedDirectoryIn = (
+  path: Path.Path,
+  baseDir: string,
+  platform: NodeJS.Platform,
+  arch: string,
+) => path.join(baseDir, 'tools', 'antigravity-acp', `${platform}-${arch}`);
+
+const compatibilityOn = (host: ProviderHost.ProviderHost['Service']) =>
+  Effect.fn('AntigravityInstallation.compatibility')(function* (version: string) {
+    return yield* host.compatibility(DRIVER, version);
+  });
 
 export interface AntigravityInstallationOptions {
   readonly baseDir: string;
@@ -195,12 +233,7 @@ export const makeAntigravityInstallation = Effect.fn('AntigravityInstallation.ma
       ? antigravityCliTarget(platform, arch) !== null
       : options.releaseAsset !== null;
   const cliExecutableName = platform === 'win32' ? 'agy.exe' : 'antigravity';
-  const managedDirectory = path.join(
-    options.baseDir,
-    'tools',
-    'antigravity-acp',
-    `${platform}-${arch}`,
-  );
+  const managedDirectory = managedDirectoryIn(path, options.baseDir, platform, arch);
   const versionsDirectory = path.join(managedDirectory, 'versions');
   const activePath = path.join(managedDirectory, 'active.json');
   // Windows briefly keeps handles on fresh runtime files after taskkill or an antivirus scan; retry for up to 10 seconds.
@@ -563,6 +596,7 @@ export const makeAntigravityInstallation = Effect.fn('AntigravityInstallation.ma
   const fromExternal = Effect.fn('AntigravityInstallation.fromExternal')(function* (
     candidate: string,
     source: 'override' | 'path',
+    allowAnyName = false,
   ) {
     if (!(yield* executableFile(candidate))) return null;
     const executablePath = yield* fs.realPath(candidate);
@@ -572,7 +606,7 @@ export const makeAntigravityInstallation = Effect.fn('AntigravityInstallation.ma
       return { ...installed, source };
     }
     // Keep launcher symlinks intact: version-manager shims dispatch by their invoked name.
-    if (!isAntigravityCli(candidate, executablePath)) return null;
+    if (!allowAnyName && !isAntigravityCli(candidate, executablePath)) return null;
     return {
       executablePath: candidate,
       source,
@@ -586,6 +620,7 @@ export const makeAntigravityInstallation = Effect.fn('AntigravityInstallation.ma
   const findVerifiedExternal = Effect.fn('AntigravityInstallation.findVerifiedExternal')(function* (
     candidates: readonly string[],
     source: 'override' | 'path',
+    allowAnyName = false,
   ) {
     for (const candidate of candidates) {
       if (!(yield* executableFile(candidate))) continue;
@@ -593,7 +628,7 @@ export const makeAntigravityInstallation = Effect.fn('AntigravityInstallation.ma
       if (Option.isNone(resolved)) return null;
       const executablePath = resolved.value;
       if (yield* isManagedVersionCandidate(executablePath)) return null;
-      if (isAntigravityCli(candidate, executablePath)) {
+      if (allowAnyName || isAntigravityCli(candidate, executablePath)) {
         return {
           executablePath: candidate,
           source,
@@ -638,19 +673,24 @@ export const makeAntigravityInstallation = Effect.fn('AntigravityInstallation.ma
   const resolveUnlocked = Effect.fn('AntigravityInstallation.resolveUnlocked')(function* (
     binaryPath?: string,
     processEnvironment?: NodeJS.ProcessEnv,
+    resolveOptions?: AntigravityResolveOptions,
   ) {
+    const allowAnyOverrideName = resolveOptions?.allowAnyOverrideName === true;
+    const skipManaged = resolveOptions?.skipManaged === true;
     const override = expandHomePath(binaryPath?.trim() ?? '', yield* HostProcess.HomeDirectory);
     if (override) {
       for (const candidate of yield* commandCandidates(override, processEnvironment)) {
-        const selected = yield* fromExternal(candidate, 'override');
+        const selected = yield* fromExternal(candidate, 'override', allowAnyOverrideName);
         if (selected) return selected;
       }
       return yield* installationError(
         'resolve',
-        'The custom Antigravity executable is missing or not executable, or it is not the agy CLI.',
+        allowAnyOverrideName
+          ? `Antigravity executable at ${override} is missing or not executable.`
+          : 'The custom Antigravity executable is missing or not executable, or it is not the agy CLI.',
       );
     }
-    if (yield* fs.exists(activePath)) {
+    if (!skipManaged && (yield* fs.exists(activePath))) {
       yield* ensureRealManagedRoot('resolve');
       const active = yield* readRecord(activePath, ActiveRelease);
       const installed = yield* completedRelease(active.releaseId);
@@ -668,26 +708,35 @@ export const makeAntigravityInstallation = Effect.fn('AntigravityInstallation.ma
     }
     return yield* installationError(
       'resolve',
-      supported
-        ? "Antigravity ACP runtime is not installed. Install it in this environment's provider settings or set a custom ACP executable path. The Antigravity app, IDE, and CLI are separate installations."
-        : `Google does not publish an Antigravity runtime for ${platform}-${arch}. Use a supported environment or a custom executable.`,
+      skipManaged
+        ? 'Antigravity CLI (`agy`) is not installed or not on PATH. Install it or set the harness binary path.'
+        : supported
+          ? "Antigravity ACP runtime is not installed. Install it in this environment's provider settings or set a custom ACP executable path. The Antigravity app, IDE, and CLI are separate installations."
+          : `Google does not publish an Antigravity runtime for ${platform}-${arch}. Use a supported environment or a custom executable.`,
     );
   });
 
   const resolve: AntigravityInstallationService['resolve'] = Effect.fn(
     'AntigravityInstallation.resolve',
   )(
-    function* (binaryPath?: string, processEnvironment?: NodeJS.ProcessEnv) {
+    function* (
+      binaryPath?: string,
+      processEnvironment?: NodeJS.ProcessEnv,
+      resolveOptions?: AntigravityResolveOptions,
+    ) {
+      const allowAnyOverrideName = resolveOptions?.allowAnyOverrideName === true;
+      const skipManaged = resolveOptions?.skipManaged === true;
       const override = expandHomePath(binaryPath?.trim() ?? '', yield* HostProcess.HomeDirectory);
       if (override) {
         const external = yield* findVerifiedExternal(
           yield* commandCandidates(override, processEnvironment),
           'override',
+          allowAnyOverrideName,
         );
         if (external !== null) return external;
       }
-      const lookup = resolveUnlocked(binaryPath, processEnvironment);
-      if (!(yield* fs.exists(managedDirectory))) return yield* lookup;
+      const lookup = resolveUnlocked(binaryPath, processEnvironment, resolveOptions);
+      if (skipManaged || !(yield* fs.exists(managedDirectory))) return yield* lookup;
       return yield* withManagedLock('resolve', lookup).pipe(
         Effect.catch((cause) =>
           Effect.gen(function* () {
@@ -711,11 +760,15 @@ export const makeAntigravityInstallation = Effect.fn('AntigravityInstallation.ma
     ),
   );
 
-  const acquire = (binaryPath?: string, processEnvironment?: NodeJS.ProcessEnv) =>
+  const acquire = (
+    binaryPath?: string,
+    processEnvironment?: NodeJS.ProcessEnv,
+    resolveOptions?: AntigravityResolveOptions,
+  ) =>
     Effect.acquireRelease(
       gate.withPermit(
         Effect.gen(function* () {
-          const executable = yield* resolve(binaryPath, processEnvironment);
+          const executable = yield* resolve(binaryPath, processEnvironment, resolveOptions);
           const directory = executable.managedVersionDirectory;
           if (directory) leases.set(directory, (leases.get(directory) ?? 0) + 1);
           return executable;
@@ -1534,3 +1587,58 @@ export const makeAntigravityInstallation = Effect.fn('AntigravityInstallation.ma
     remove,
   });
 });
+
+/**
+ * `makeAntigravityInstallation`, built the first time something needs it: a host that may run
+ * Antigravity touches nothing of its managed directory until an Antigravity instance asks for it.
+ * `managedDirectory` and `compatibility` read nothing of disk or network, so they answer without
+ * building it.
+ */
+export const makeLazyAntigravityInstallation = Effect.fn('makeLazyAntigravityInstallation')(
+  function* (options: AntigravityInstallationOptions) {
+    const host = yield* ProviderHost.ProviderHost;
+    const path = yield* Path.Path;
+    const platform = yield* HostProcess.Platform;
+    const arch = yield* HostProcess.Architecture;
+    const scope = yield* Effect.scope;
+    const services =
+      yield* Effect.context<Effect.Services<ReturnType<typeof makeAntigravityInstallation>>>();
+    const building = yield* Effect.cached(
+      Effect.forkIn(
+        makeAntigravityInstallation(options).pipe(Effect.provideContext(services)),
+        scope,
+      ),
+    );
+    const built = Effect.flatMap(building, Fiber.join);
+    return AntigravityInstallation.of({
+      managedDirectory: managedDirectoryIn(path, options.baseDir, platform, arch),
+      resolve: Effect.fn('LazyAntigravityInstallation.resolve')(function* (
+        binaryPath?: string,
+        environment?: NodeJS.ProcessEnv,
+        resolveOptions?: AntigravityResolveOptions,
+      ) {
+        return yield* (yield* built).resolve(binaryPath, environment, resolveOptions);
+      }),
+      acquire: Effect.fn('LazyAntigravityInstallation.acquire')(function* (
+        binaryPath?: string,
+        environment?: NodeJS.ProcessEnv,
+        resolveOptions?: AntigravityResolveOptions,
+      ) {
+        return yield* (yield* built).acquire(binaryPath, environment, resolveOptions);
+      }),
+      compatibility: compatibilityOn(host),
+      start: Effect.flatMap(built, (installation) => installation.start),
+      cancel: Effect.fn('LazyAntigravityInstallation.cancel')(function* (operationId: string) {
+        return yield* (yield* built).cancel(operationId);
+      }),
+      state: Effect.flatMap(built, (installation) => installation.state),
+      changes: Stream.unwrap(Effect.map(built, (installation) => installation.changes)),
+      checkForUpdate: Effect.flatMap(built, (installation) => installation.checkForUpdate),
+      remove: Effect.fn('LazyAntigravityInstallation.remove')(function* (
+        protectedBinaryPaths?: readonly string[],
+      ) {
+        return yield* (yield* built).remove(protectedBinaryPaths);
+      }),
+    });
+  },
+);

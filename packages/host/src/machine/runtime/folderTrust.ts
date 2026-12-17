@@ -5,6 +5,7 @@
  * `.claude.json` (`readClaudeFolderTrust`), Codex's from its `config.toml`
  * (`readCodexFolderTrust`); each answers "untrusted" wherever it is not sure.
  */
+import { readAntigravityFolderFiles } from '@consola/harness-antigravity/server';
 import {
   claudeLaunchArgPathsInFolder,
   readClaudeFolderFiles,
@@ -79,4 +80,8 @@ export const folderLoads = (
   record: HarnessRecord,
   cwd: string,
 ): Effect.Effect<readonly string[], never, FileSystem.FileSystem | Path.Path> =>
-  record.driverId === 'claude' ? readClaudeFolderFiles(cwd) : Effect.succeed([]);
+  record.driverId === 'claude'
+    ? readClaudeFolderFiles(cwd)
+    : record.driverId === 'antigravity'
+      ? readAntigravityFolderFiles(cwd)
+      : Effect.succeed([]);
