@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, vi } from 'vite-plus/test';
 
 /** The CLIs the host's drivers look for on the PATH. */
-export const FAKE_CLIS = ['claude', 'codex', 'opencode', 'pi'] as const;
+export const FAKE_CLIS = ['claude', 'codex', 'agy', 'opencode', 'pi'] as const;
 
 /**
  * The variables t3's five drivers, and the tools they run to find out how a CLI was installed,
@@ -32,6 +32,16 @@ const CLI_VARIABLES = [
   'CODEX_HOME',
   'OPENAI_API_KEY',
   'OPENAI_BASE_URL',
+  'GEMINI_HOME',
+  'GEMINI_API_KEY',
+  'GOOGLE_API_KEY',
+  'GOOGLE_APPLICATION_CREDENTIALS',
+  'GOOGLE_CLOUD_PROJECT',
+  'GOOGLE_CLOUD_LOCATION',
+  'GOOGLE_CLOUD_QUOTA_PROJECT',
+  'GOOGLE_GENAI_USE_VERTEXAI',
+  'GCLOUD_PROJECT',
+  'CLOUDSDK_CORE_PROJECT',
   'OPENCODE_CONFIG_DIR',
   'OPENCODE_CONFIG_CONTENT',
   'OPENCODE_AUTH_CONTENT',
@@ -81,6 +91,9 @@ const CLI_VARIABLE_PREFIXES = [
   'CLAUDE_',
   'CODEX_',
   'OPENAI_',
+  'AGY_',
+  'ANTIGRAVITY_',
+  'GEMINI_',
   'OPENCODE_',
   'PI_',
   'KIMI_',

@@ -245,7 +245,6 @@ describe('the machine host bundle', () => {
       'claude-agent-sdk',
       'harness-cursor',
       '@cursor/sdk',
-      'harness-antigravity',
     ]) {
       expect(inputs.filter((input) => input.includes(refused))).toEqual([]);
     }

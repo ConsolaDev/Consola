@@ -9,6 +9,7 @@ import * as Ref from 'effect/Ref';
 import * as Stream from 'effect/Stream';
 import * as ServerSecretStore from '@consola/orchestration/auth/ServerSecretStore.ts';
 import * as McpSessionRegistry from '@consola/orchestration/mcp/McpSessionRegistry.ts';
+import { AntigravityInstallation } from '@consola/harness-antigravity/server';
 import { CodexInstallation } from '@consola/harness-codex/server';
 import * as TerminalManager from '@consola/orchestration/terminal/Manager.ts';
 
@@ -165,5 +166,37 @@ export const layerNoCodexInstallation = Layer.succeed(
     changes: Stream.empty,
     checkForUpdate: Effect.void,
     remove: Effect.fn('HostNoCodexInstallation.remove')(() => Effect.fail(noCodex('remove'))),
+  }),
+);
+
+const NO_ANTIGRAVITY = 'This session runs no Antigravity: its harness is another CLI.';
+const noAntigravity = (operation: string) =>
+  new AntigravityInstallation.AntigravityInstallationError({ operation, detail: NO_ANTIGRAVITY });
+
+/**
+ * Stand-in for `AntigravityInstallation` in a session host running another harness: touches
+ * nothing on disk, finds no Antigravity binary, and installs none.
+ */
+export const layerNoAntigravityInstallation = Layer.succeed(
+  AntigravityInstallation.AntigravityInstallation,
+  AntigravityInstallation.AntigravityInstallation.of({
+    managedDirectory: '',
+    resolve: Effect.fn('HostNoAntigravityInstallation.resolve')(() =>
+      Effect.fail(noAntigravity('resolve')),
+    ),
+    acquire: Effect.fn('HostNoAntigravityInstallation.acquire')(() =>
+      Effect.fail(noAntigravity('acquire')),
+    ),
+    compatibility: Effect.fn('HostNoAntigravityInstallation.compatibility')(() => Effect.undefined),
+    start: Effect.fail(noAntigravity('start')),
+    cancel: Effect.fn('HostNoAntigravityInstallation.cancel')(() =>
+      Effect.fail(noAntigravity('cancel')),
+    ),
+    state: Effect.die(new Error(NO_ANTIGRAVITY)),
+    changes: Stream.empty,
+    checkForUpdate: Effect.void,
+    remove: Effect.fn('HostNoAntigravityInstallation.remove')(() =>
+      Effect.fail(noAntigravity('remove')),
+    ),
   }),
 );

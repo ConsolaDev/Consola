@@ -11,6 +11,9 @@ import {
   acpNativeSessionLoadFailed,
 } from '@consola/harness-acp-registry/server';
 import type { AcpRegistryDriverEnv } from '@consola/harness-acp-registry/server';
+import { antigravityClient } from '@consola/harness-antigravity/client';
+import { AntigravityDriver } from '@consola/harness-antigravity/server';
+import type { AntigravityDriverEnv } from '@consola/harness-antigravity/server';
 import { claudeClient } from '@consola/harness-claude/client';
 import {
   ClaudeDriver,
@@ -37,20 +40,20 @@ import { withoutCliCredentialsDriver } from './credentials.ts';
 
 export type HostDriversEnv =
   | AcpRegistryDriverEnv
+  | AntigravityDriverEnv
   | ClaudeDriverEnv
   | CodexDriverEnv
   | OpenCodeDriverEnv
   | PiDriverEnv;
 
 /**
- * t3's drivers for the CLIs a Consola session offers, in the order t3's `BUILT_IN_DRIVERS` (its
- * server's `provider/builtInDrivers.ts`, gone with 42.14: the orchestration names no harness)
- * listed them. Cursor is never one of them, and Antigravity's harness is not registered. Not
- * exported: the host only ever hydrates them guarded, as `HOST_DRIVERS`.
+ * The drivers for the CLIs a Consola host registers, in t3's order. Cursor is never one of them.
+ * Not exported: the host only ever hydrates them guarded, as `HOST_DRIVERS`.
  */
 const UNGUARDED_HOST_DRIVERS: ReadonlyArray<AnyProviderDriver<HostDriversEnv>> = [
   CodexDriver,
   ClaudeDriver,
+  AntigravityDriver,
   OpenCodeDriver,
   PiDriver,
   AcpRegistryDriver,
@@ -73,6 +76,7 @@ export const DRIVER_KIND_BY_HARNESS: Readonly<Record<SessionSpec['harness'], Pro
   {
     claude: ProviderDriverKind.make('claudeAgent'),
     codex: ProviderDriverKind.make('codex'),
+    antigravity: ProviderDriverKind.make('antigravity'),
     opencode: ProviderDriverKind.make('opencode'),
     pi: ProviderDriverKind.make('pi'),
     acp: ProviderDriverKind.make('acpRegistry'),
@@ -126,6 +130,7 @@ export function titleModelSelection(spec: SessionSpec): ModelSelection {
 export const HOST_SETTINGS_FORMS: readonly ProviderSettingsForm[] = [
   codexClient,
   claudeClient,
+  antigravityClient,
   { ...openCodeClient, secretDestination: ['serverPassword', 'serverUrl'] },
   piClient,
   acpRegistryClient,

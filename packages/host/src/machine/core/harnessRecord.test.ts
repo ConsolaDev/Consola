@@ -80,10 +80,40 @@ describe('a harness record', () => {
     expect(harnessInstanceOf({ id: 'c', driverId: 'codex', extraArgs: [] }, 'none')).toEqual({
       refused: "Harness c's CLI cannot run without its folder's own settings.",
     });
+    // Antigravity runs in CLI-profile mode and cannot run without its folder's settings.
+    expect(
+      harnessInstanceOf({
+        id: 'agy',
+        driverId: 'antigravity',
+        binaryPath: '/opt/sprocket/bin/agy',
+        configDir: '/Users/sprocket/.gemini',
+        extraArgs: ['--sandbox'],
+      }),
+    ).toEqual({
+      harness: 'antigravity',
+      instanceId: 'harness-agy',
+      folderSettings: 'cli',
+      config: {
+        driver: 'antigravity',
+        displayName: 'agy',
+        enabled: true,
+        config: {
+          binaryPath: '/opt/sprocket/bin/agy',
+          homePath: '/Users/sprocket/.gemini',
+          launchArgs: '--sandbox',
+          useCliProfile: true,
+        },
+      },
+    });
+    expect(
+      harnessInstanceOf({ id: 'agy', driverId: 'antigravity', extraArgs: [] }, 'none'),
+    ).toEqual({
+      refused: "Harness agy's CLI cannot run without its folder's own settings.",
+    });
   });
 
   it('refuses a CLI the machine host does not run', () => {
-    expect(harnessInstanceOf({ id: 'agy', driverId: 'antigravity', extraArgs: [] })).toHaveProperty(
+    expect(harnessInstanceOf({ id: 'cur', driverId: 'cursor', extraArgs: [] })).toHaveProperty(
       'refused',
     );
   });

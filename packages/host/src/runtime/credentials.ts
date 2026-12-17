@@ -10,13 +10,19 @@ import * as Stream from 'effect/Stream';
 
 /**
  * The files a CLI keeps its login in, which the host never reads: Claude's `.credentials.json`
- * (on Linux and Windows; macOS keeps it in the keychain) and `auth.json` (OpenCode's, Codex's,
- * Pi's). t3's drivers read the first for Claude's reset credits (`claudeResetCredits.ts`) and the
- * second for OpenCode Go's usage (`usageLimits.ts`).
+ * (on Linux and Windows; macOS keeps it in the keychain), `auth.json` (OpenCode's, Codex's, Pi's),
+ * and Antigravity's `acp_token.json` / `oauth_creds.json`. t3's drivers read the first for
+ * Claude's reset credits (`claudeResetCredits.ts`) and the second for OpenCode Go's usage
+ * (`usageLimits.ts`).
  */
 export const isCliCredentialFile = (path: string): boolean => {
   const name = basename(path);
-  return name === '.credentials.json' || name === 'auth.json';
+  return (
+    name === '.credentials.json' ||
+    name === 'auth.json' ||
+    name === 'acp_token.json' ||
+    name === 'oauth_creds.json'
+  );
 };
 
 /**

@@ -60,6 +60,11 @@ export interface AntigravityAcpRuntimeInput
   /** Conversational sessions only; helpers and probes leave the system prompt untouched. */
   readonly sessionSystemPromptAppend?: string;
   readonly authMethod?: AntigravityAuthMethod;
+  /** Default true (isolated profile); false lets `agy acp` reuse the person's existing CLI login. */
+  readonly authenticateEagerly?: boolean;
+  /** Default true; false prevents soliciting an interactive `authenticate` when silent sign-in fails. */
+  readonly authenticateOnAuthRequired?: boolean;
+  readonly signInRequiredMessage?: string;
 }
 
 function parseAntigravityVersion(version: string | null | undefined) {
@@ -120,11 +125,22 @@ export const makeAntigravityAcpRuntime = Effect.fn('makeAntigravityAcpRuntime')(
   EffectAcpErrors.AcpError,
   SecureRandom.SecureRandom | Scope.Scope
 > {
+  const authTransformInput: {
+    onAuthorizationUrl?: NonNullable<AntigravityAcpRuntimeInput['onAuthorizationUrl']>;
+    signInRequiredMessage?: string;
+  } = {};
+  if (input.onAuthorizationUrl !== undefined) {
+    authTransformInput.onAuthorizationUrl = input.onAuthorizationUrl;
+  }
+  if (input.signInRequiredMessage !== undefined) {
+    authTransformInput.signInRequiredMessage = input.signInRequiredMessage;
+  }
   const context = yield* Layer.build(
     AcpSessionRuntime.layer({
       ...input,
       authMethodId: input.authMethod ?? 'oauth-personal',
-      authenticateEagerly: true,
+      authenticateEagerly: input.authenticateEagerly ?? true,
+      authenticateOnAuthRequired: input.authenticateOnAuthRequired ?? true,
       resumeMethod: 'resume',
       cancelBehavior: 'wait-for-prompt',
       clientInfo: { name: 'consola', title: 'Consola', version: CONSOLA_CLIENT_VERSION },
@@ -139,12 +155,8 @@ export const makeAntigravityAcpRuntime = Effect.fn('makeAntigravityAcpRuntime')(
         },
         terminal: false,
       },
-      transformStdout: makeAntigravityStdoutTransform(
-        input.onAuthorizationUrl ? { onAuthorizationUrl: input.onAuthorizationUrl } : {},
-      ),
-      onStderr: makeAntigravityStderrHandler(
-        input.onAuthorizationUrl ? { onAuthorizationUrl: input.onAuthorizationUrl } : {},
-      ),
+      transformStdout: makeAntigravityStdoutTransform(authTransformInput),
+      onStderr: makeAntigravityStderrHandler(authTransformInput),
       transformSessionUpdate: normalizeAntigravitySessionUpdate,
     }).pipe(
       Layer.provide(

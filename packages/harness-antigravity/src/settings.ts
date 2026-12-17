@@ -94,6 +94,21 @@ export const AntigravitySettings = makeProviderSettingsSchema(
         providerSettingsForm: { placeholder: 'Automatic', clearWhenEmpty: 'persist' },
       }),
     ),
+    /** Run the installed `agy` CLI against its own profile and login instead of a managed profile. */
+    useCliProfile: Schema.Boolean.pipe(
+      Schema.withDecodingDefault(Effect.succeed(false)),
+      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+    ),
+    /** Optional `GEMINI_HOME` override when `useCliProfile` is enabled (empty uses ambient `~/.gemini`). */
+    homePath: TrimmedString.pipe(
+      Schema.withDecodingDefault(Effect.succeed('')),
+      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+    ),
+    /** Optional extra CLI flags passed to `agy acp` when `useCliProfile` is enabled. */
+    launchArgs: TrimmedString.pipe(
+      Schema.withDecodingDefault(Effect.succeed('')),
+      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+    ),
     customModels: Schema.Array(CustomModelSetting).pipe(
       Schema.withDecodingDefault(Effect.succeed([])),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),

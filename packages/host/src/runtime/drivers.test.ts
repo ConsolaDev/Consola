@@ -16,10 +16,11 @@ import {
 } from './drivers.ts';
 
 describe('HOST_DRIVERS', () => {
-  it("lists t3's drivers for the five harnesses, in t3's order", () => {
+  it("lists t3's drivers for the six harnesses, in t3's order", () => {
     expect(HOST_DRIVERS.map((driver) => driver.driverKind)).toEqual([
       'codex',
       'claudeAgent',
+      'antigravity',
       'opencode',
       'pi',
       'acpRegistry',

@@ -15,7 +15,7 @@ socket is running any binary as the person, so:
 - **Main decides which sessions are conversations.** A session a window asks
   for (`WORKSPACE_SESSION_CREATE`) is made one (`Session.onMachineHost`) when
   it is interactive, has no tool policy, runs on a harness the host runs
-  (`MACHINE_DRIVERS`: Claude and Codex) and the app has a host to run it on
+  (`MACHINE_DRIVERS`: Claude, Codex and Antigravity) and the app has a host to run it on
   (`startsAsConversation`: packaged, staged in development, or the one a
   test run names; a test run that names none keeps every new session a
   terminal) that is not failing to start (`MachineHostProcess.failing`: its

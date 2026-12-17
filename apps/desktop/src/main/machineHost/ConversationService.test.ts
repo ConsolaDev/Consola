@@ -346,11 +346,12 @@ describe('ConversationService', () => {
       /tool policy/,
     );
     expect(conversationRefusal(session({ kind: 'conductor' }), harness())).toMatch(/conductor/);
-    expect(conversationRefusal(session(), harness({ driverId: 'antigravity' }))).toMatch(
-      /antigravity/,
-    );
+    expect(
+      conversationRefusal(session(), harness({ driverId: 'cursor' as Harness['driverId'] })),
+    ).toMatch(/cursor/);
     expect(conversationRefusal(session(), undefined)).toMatch(/harness is gone/);
     expect(conversationRefusal(session(), harness({ driverId: 'codex' }))).toBeNull();
+    expect(conversationRefusal(session(), harness({ driverId: 'antigravity' }))).toBeNull();
     const { service, window, deps } = setUp({
       workspaces: [workspace([session({ toolPolicy: 'edit' })])],
     });
@@ -364,11 +365,14 @@ describe('ConversationService', () => {
     const fields = { kind: 'interactive' as const };
     expect(startsAsConversation(fields, harness(), true)).toBe(true);
     expect(startsAsConversation({}, harness({ driverId: 'codex' }), true)).toBe(true);
+    expect(startsAsConversation(fields, harness({ driverId: 'antigravity' }), true)).toBe(true);
     // No host to run it on (a test run that names none, a dev checkout not staged): a terminal.
     expect(startsAsConversation(fields, harness(), false)).toBe(false);
     expect(startsAsConversation(fields, undefined, true)).toBe(false);
     expect(startsAsConversation(fields, harness({ archived: true }), true)).toBe(false);
-    expect(startsAsConversation(fields, harness({ driverId: 'antigravity' }), true)).toBe(false);
+    expect(
+      startsAsConversation(fields, harness({ driverId: 'cursor' as Harness['driverId'] }), true),
+    ).toBe(false);
     expect(startsAsConversation({ kind: 'conductor' }, harness(), true)).toBe(false);
     expect(startsAsConversation({ toolPolicy: 'read-only' }, harness(), true)).toBe(false);
   });

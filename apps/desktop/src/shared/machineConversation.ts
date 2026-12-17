@@ -13,7 +13,7 @@ import type {
 } from './harnessSignIn';
 
 /** The desktop's drivers the machine host runs (`@consola/host`'s `MACHINE_HARNESSES`). */
-export const MACHINE_DRIVERS: readonly string[] = ['claude', 'codex'];
+export const MACHINE_DRIVERS: readonly string[] = ['claude', 'codex', 'antigravity'];
 
 /**
  * The origins an image in a conversation may load from: none. An agent's answer is untrusted, and

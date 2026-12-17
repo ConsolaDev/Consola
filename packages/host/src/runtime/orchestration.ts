@@ -4,6 +4,7 @@ import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import type { ProviderInstanceConfig } from '@consola/harness-core';
 import * as AcpRegistrySupport from '@consola/harness-acp-registry/server/AcpRegistrySupport';
+import { AntigravityInstallation } from '@consola/harness-antigravity/server';
 import { ClaudeAdapterV2 } from '@consola/harness-claude/server';
 import type { AnyProviderDriver } from '@consola/harness-core/server/driver';
 import * as ProviderContinuationRequests from '@consola/harness-core/server/ProviderContinuationRequests';
@@ -315,6 +316,14 @@ const layerServerInfrastructure = (options: CompositionOptions) =>
       !('harness' in options.instances) || options.instances.harness === 'codex'
         ? CodexInstallation.CodexInstallation.layerLazy
         : HostStandIns.layerNoCodexInstallation,
+    ),
+    // Built on first use (`layerLazy`) like Codex's: a composition with no Antigravity harness
+    // never touches Antigravity's managed install directory, and a CLI-profile Antigravity
+    // harness resolves the person's own `agy` directly.
+    Layer.provideMerge(
+      !('harness' in options.instances) || options.instances.harness === 'antigravity'
+        ? AntigravityInstallation.AntigravityInstallation.layerLazy
+        : HostStandIns.layerNoAntigravityInstallation,
     ),
     // t3's own provider host, over the same config, settings and (refusing) secret store.
     Layer.provideMerge(ProviderHostLive.layer),

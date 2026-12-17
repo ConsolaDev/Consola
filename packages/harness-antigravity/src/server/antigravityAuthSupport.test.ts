@@ -23,13 +23,16 @@ import { symlinksSupported } from '@consola/harness-testing/symlinks';
 import {
   ANTIGRAVITY_AUTH_BROWSER_MARKER,
   ANTIGRAVITY_AUTH_STDOUT_PREFIX,
+  ANTIGRAVITY_CLI_SIGN_IN_REQUIRED_MESSAGE,
   ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE,
   buildAntigravityAcpSpawnInput,
+  CLI_ANTIGRAVITY_APP_DATA_DIR,
   isAntigravitySignInRequiredError,
   makeAntigravityStderrHandler,
   makeAntigravityStdoutTransform,
   antigravityLoginResponse,
   parseAntigravityAuthorizationUrl,
+  prepareAntigravityCliProfile,
   prepareAntigravityProfile,
   resolveAntigravityInstanceDirectories,
 } from './antigravityAuthSupport.ts';
@@ -904,5 +907,78 @@ it.layer(NodeServices.layer)('Antigravity profile preparation', (it) => {
         expect(yield* fs.exists(profileDirectory)).toBe(false);
       }
     }),
+  );
+
+  it.effect(
+    'prepares a CLI profile without writing settings, stripping auth env vars, spoofing SSH, or leaking ELECTRON_RUN_AS_NODE',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped();
+        const geminiHome = path.join(root, '.gemini');
+        const cliDir = path.join(geminiHome, CLI_ANTIGRAVITY_APP_DATA_DIR);
+        const tempDirectory = path.join(root, 'runtime-tmp');
+        yield* fs.makeDirectory(cliDir, { recursive: true });
+        const originalSettings = '{"custom":true}\n';
+        yield* fs.writeFileString(path.join(cliDir, 'settings.json'), originalSettings);
+
+        const profile = yield* prepareAntigravityCliProfile({
+          profileDirectory: geminiHome,
+          tempDirectory,
+          platform: 'darwin',
+          baseEnv: {},
+        });
+
+        expect(profile.cliProfile).toBe(true);
+        expect(profile.appDataDir).toBe(CLI_ANTIGRAVITY_APP_DATA_DIR);
+        expect(yield* fs.readFileString(path.join(cliDir, 'settings.json'))).toBe(originalSettings);
+
+        const spawn = buildAntigravityAcpSpawnInput({
+          installation: { executablePath: '/usr/local/bin/agy' },
+          profile,
+          cwd: root,
+          baseEnv: {
+            PATH: '/usr/bin:/bin',
+            GEMINI_API_KEY: 'ambient-key',
+            GOOGLE_CLOUD_PROJECT: 'sprocket-gcp',
+            ELECTRON_RUN_AS_NODE: '1',
+            CHROME_CRASHPAD_PIPE_NAME: 'pipe',
+          },
+          extraArgs: ['--sandbox', '--agent', 'default'],
+        });
+
+        expect(spawn.args).toEqual([
+          'acp',
+          '--gemini-dir',
+          path.resolve(geminiHome),
+          '--app-data-dir',
+          CLI_ANTIGRAVITY_APP_DATA_DIR,
+          '--sandbox',
+          '--agent',
+          'default',
+        ]);
+        expect(spawn.env).toMatchObject({
+          GEMINI_HOME: path.resolve(geminiHome),
+          GEMINI_API_KEY: 'ambient-key',
+          GOOGLE_CLOUD_PROJECT: 'sprocket-gcp',
+          AGY_CLI_DISABLE_AUTO_UPDATE: 'true',
+          PYTHONUNBUFFERED: '1',
+          TMPDIR: tempDirectory,
+        });
+        expect(spawn.env?.ELECTRON_RUN_AS_NODE).toBeUndefined();
+        expect(spawn.env?.CHROME_CRASHPAD_PIPE_NAME).toBeUndefined();
+        expect(spawn.env?.SSH_CONNECTION).toBeUndefined();
+        expect(spawn.env?.AGY_ACP_FORCE_FILE_STORAGE).toBeUndefined();
+        expect(spawn.env?.BROWSER).toBeUndefined();
+        expect(
+          isAntigravitySignInRequiredError(
+            new AcpErrors.AcpTransportError({
+              detail: ANTIGRAVITY_CLI_SIGN_IN_REQUIRED_MESSAGE,
+              cause: undefined,
+            }),
+          ),
+        ).toBe(true);
+      }),
   );
 });

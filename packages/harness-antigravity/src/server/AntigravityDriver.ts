@@ -3,11 +3,13 @@ import { ProviderSetupError, settingsSecretLiteral } from '@consola/harness-core
 import { ProviderDriverKind, RuntimeMode } from '@consola/conversation';
 import { writeFileStringAtomically } from '@consola/harness-core/server/atomicWrite';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import { expandHomePath } from '@consola/harness-core/server/pathExpansion';
 import { resolveSelfInvocation } from '@consola/harness-core/server/nodeRuntime';
 import {
   NodeRuntimeUnavailableError,
   nodeRuntimeUnavailableMessage,
 } from '@consola/harness-core/server/nodeRuntime';
+import { tokenizeCliArgs } from '@consola/harness-core/shared/cliArgs';
 import * as Digest from 'effect/crypto/Digest';
 import * as SecureRandom from 'effect/crypto/SecureRandom';
 import * as Deferred from 'effect/Deferred';
@@ -36,11 +38,15 @@ import * as AntigravityInstallation from './AntigravityInstallation.ts';
 import { brokenRuntimeError } from '@consola/harness-core/server/compatibility';
 import * as AntigravityUsage from './AntigravityUsage.ts';
 import {
+  ANTIGRAVITY_CLI_SIGN_IN_REQUIRED_MESSAGE,
   antigravityAuthConfigIssue,
   antigravityAuthLabel,
   antigravityAuthUsesBrowser,
   buildAntigravityAcpSpawnInput,
+  CLI_ANTIGRAVITY_APP_DATA_DIR,
+  DEFAULT_ANTIGRAVITY_APP_DATA_DIR,
   isAntigravitySignInRequiredError,
+  prepareAntigravityCliProfile,
   prepareAntigravityProfile,
   resolveAntigravityInstanceDirectories,
 } from './antigravityAuthSupport.ts';
@@ -146,6 +152,13 @@ export const AntigravityDriver: ProviderDriver<
     const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
     const makeNativeLogger = yield* makeAcpNativeLoggerFactory();
     const settings = { ...config, enabled } satisfies AntigravitySettings;
+    const useCliProfile = settings.useCliProfile === true;
+    const appDataDir = useCliProfile
+      ? CLI_ANTIGRAVITY_APP_DATA_DIR
+      : DEFAULT_ANTIGRAVITY_APP_DATA_DIR;
+    const resolveOptions: AntigravityInstallation.AntigravityResolveOptions | undefined =
+      useCliProfile ? { allowAnyOverrideName: true, skipManaged: true } : undefined;
+    const extraArgs = useCliProfile ? tokenizeCliArgs(settings.launchArgs) : undefined;
     const auth: AntigravityAuthConfig = {
       authMethod: settings.authMethod,
       // The instance registry has already read a referenced key from its secret provider.
@@ -153,12 +166,13 @@ export const AntigravityDriver: ProviderDriver<
       gcpProject: settings.gcpProject,
       gcpLocation: settings.gcpLocation,
     };
-    const authConfigIssue = antigravityAuthConfigIssue(auth);
+    const authConfigIssue = useCliProfile ? null : antigravityAuthConfigIssue(auth);
     const processEnvironment = yield* mergeProviderInstanceEnvironment(environment);
+    const homeDirectory = yield* HostProcess.HomeDirectory;
     const userHome = resolveAntigravityUserHome(
       yield* HostProcess.Platform,
       processEnvironment,
-      yield* HostProcess.HomeDirectory,
+      homeDirectory,
     );
     const directories = yield* resolveAntigravityInstanceDirectories(
       host.paths.stateDir,
@@ -176,9 +190,13 @@ export const AntigravityDriver: ProviderDriver<
           }),
       ),
     );
-    const profileDirectory = directories.profile;
+    const configuredHome = expandHomePath(settings.homePath, homeDirectory).trim();
+    const profileDirectory = useCliProfile
+      ? configuredHome || processEnvironment.GEMINI_HOME?.trim() || path.join(userHome, '.gemini')
+      : directories.profile;
     // Only a session reports whether agy offers Auto, so keep the last answer across restarts.
-    const runtimeModesPath = path.join(profileDirectory, 't3-runtime-modes.json');
+    // Keep Consola's own metadata inside `directories.profile`, never inside the person's `~/.gemini`.
+    const runtimeModesPath = path.join(directories.profile, 't3-runtime-modes.json');
     const rememberedRuntimeModes = yield* fileSystem.readFileString(runtimeModesPath).pipe(
       Effect.map((contents) =>
         decodeRememberedRuntimeModes(contents).pipe(
@@ -189,10 +207,10 @@ export const AntigravityDriver: ProviderDriver<
       ),
       Effect.orElseSucceed(() => undefined),
     );
-    for (const directory of [
-      directories.runtimeTemp,
-      path.join(profileDirectory, 'antigravity-acp', 'tmp'),
-    ]) {
+    const retiredTempDirs = useCliProfile
+      ? [directories.runtimeTemp]
+      : [directories.runtimeTemp, path.join(profileDirectory, 'antigravity-acp', 'tmp')];
+    for (const directory of retiredTempDirs) {
       const removeRetired = yield* retireAntigravityRuntimeTempDirs(directory).pipe(
         Effect.provideService(FileSystem.FileSystem, fileSystem),
         Effect.provideService(Path.Path, path),
@@ -234,24 +252,35 @@ export const AntigravityDriver: ProviderDriver<
         });
       }
       // Thread variables affect the child environment, while health and startup select the same provider executable.
-      const executable = yield* installation.acquire(settings.binaryPath, processEnvironment).pipe(
-        Effect.mapError(
-          (cause) =>
-            new ProviderSetupError({
-              instanceId,
-              operation: 'resolve',
-              detail: cause.detail,
-              cause,
-            }),
-        ),
-      );
-      const profile = yield* prepareAntigravityProfile({
-        profileDirectory,
-        baseEnv: processEnvironment,
-        auth,
-        userHome,
-        tempDirectory: directories.runtimeTemp,
-      }).pipe(
+      const executable = yield* installation
+        .acquire(settings.binaryPath, processEnvironment, resolveOptions)
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new ProviderSetupError({
+                instanceId,
+                operation: 'resolve',
+                detail: cause.detail,
+                cause,
+              }),
+          ),
+        );
+      const profile = yield* (
+        useCliProfile
+          ? prepareAntigravityCliProfile({
+              profileDirectory,
+              baseEnv: processEnvironment,
+              tempDirectory: directories.runtimeTemp,
+              appDataDir,
+            })
+          : prepareAntigravityProfile({
+              profileDirectory,
+              baseEnv: processEnvironment,
+              auth,
+              userHome,
+              tempDirectory: directories.runtimeTemp,
+            })
+      ).pipe(
         Effect.provideService(FileSystem.FileSystem, fileSystem),
         Effect.provideService(Path.Path, path),
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
@@ -290,16 +319,23 @@ export const AntigravityDriver: ProviderDriver<
               ),
             ),
       );
+      const spawnInput: Parameters<typeof buildAntigravityAcpSpawnInput>[0] = {
+        installation: executable,
+        profile,
+        cwd,
+        baseEnv,
+        auth,
+        runtimeTempDirectory,
+      };
+      if (extraArgs && extraArgs.length > 0) {
+        return {
+          executable,
+          spawn: buildAntigravityAcpSpawnInput({ ...spawnInput, extraArgs }),
+        };
+      }
       return {
         executable,
-        spawn: buildAntigravityAcpSpawnInput({
-          installation: executable,
-          profile,
-          cwd,
-          baseEnv,
-          auth,
-          runtimeTempDirectory,
-        }),
+        spawn: buildAntigravityAcpSpawnInput(spawnInput),
       };
     });
 
@@ -370,12 +406,25 @@ export const AntigravityDriver: ProviderDriver<
           ? processEnvironment
           : { ...processEnvironment, ...threadEnvironment },
       );
-      const runtime = yield* makeAntigravityAcpRuntime({
-        ...runtimeInput,
-        authMethod: auth.authMethod,
-        childProcessSpawner: spawner,
-        spawn,
-      }).pipe(Effect.provideService(SecureRandom.SecureRandom, random));
+      const acpInput: AntigravityAcpRuntimeInput = useCliProfile
+        ? {
+            ...runtimeInput,
+            authMethod: auth.authMethod,
+            authenticateEagerly: false,
+            authenticateOnAuthRequired: false,
+            signInRequiredMessage: ANTIGRAVITY_CLI_SIGN_IN_REQUIRED_MESSAGE,
+            childProcessSpawner: spawner,
+            spawn,
+          }
+        : {
+            ...runtimeInput,
+            authMethod: auth.authMethod,
+            childProcessSpawner: spawner,
+            spawn,
+          };
+      const runtime = yield* makeAntigravityAcpRuntime(acpInput).pipe(
+        Effect.provideService(SecureRandom.SecureRandom, random),
+      );
       const startCompatible = Effect.fn('AntigravityDriver.startCompatible')(function* () {
         // A launcher can select a different runtime based on the thread's environment.
         const observeVersion = executable.version === null && threadEnvironment === undefined;
@@ -435,6 +484,7 @@ export const AntigravityDriver: ProviderDriver<
       yield* Effect.addFinalizer(() =>
         removeAntigravitySessionFiles({
           profileDirectory,
+          appDataDir,
           sessionId,
           cwd,
         }).pipe(
@@ -586,17 +636,19 @@ export const AntigravityDriver: ProviderDriver<
           detail: authConfigIssue,
         });
       }
-      const executable = yield* installation.resolve(settings.binaryPath, processEnvironment).pipe(
-        Effect.mapError(
-          (cause) =>
-            new ProviderSetupError({
-              instanceId,
-              operation: 'resolve',
-              detail: cause.detail,
-              cause,
-            }),
-        ),
-      );
+      const executable = yield* installation
+        .resolve(settings.binaryPath, processEnvironment, resolveOptions)
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new ProviderSetupError({
+                instanceId,
+                operation: 'resolve',
+                detail: cause.detail,
+                cause,
+              }),
+          ),
+        );
       const previousRejection = rejectedExternalRuntime;
       const identity =
         executable.version === null && previousRejection
@@ -640,12 +692,11 @@ export const AntigravityDriver: ProviderDriver<
       };
     });
 
-    const provider = yield* makeAntigravityProvider(settings, {
+    const baseProviderOptions: Parameters<typeof makeAntigravityProvider>[1] = {
       environment: processEnvironment,
       stampIdentity: classifyModels,
       probe,
       auth: { type: auth.authMethod, label: antigravityAuthLabel(auth.authMethod) },
-      ...(rememberedRuntimeModes ? { rememberedRuntimeModes } : {}),
       rememberRuntimeModes: (modes) =>
         writeFileStringAtomically({
           filePath: runtimeModesPath,
@@ -660,7 +711,17 @@ export const AntigravityDriver: ProviderDriver<
         Effect.provideService(Path.Path, path),
         Effect.orElseSucceed(() => false),
       ),
-    }).pipe(
+    };
+    const providerOptions: Parameters<typeof makeAntigravityProvider>[1] = {
+      ...baseProviderOptions,
+      ...(rememberedRuntimeModes !== undefined ? { rememberedRuntimeModes } : {}),
+    };
+    const provider = yield* makeAntigravityProvider(
+      settings,
+      useCliProfile
+        ? { ...providerOptions, signInMessage: ANTIGRAVITY_CLI_SIGN_IN_REQUIRED_MESSAGE }
+        : providerOptions,
+    ).pipe(
       Effect.mapError(
         (cause) =>
           new ProviderDriverError({
@@ -684,6 +745,7 @@ export const AntigravityDriver: ProviderDriver<
         ),
       ),
       profileDirectory,
+      appDataDir,
       onSessionStarted: (started, cwd, session) =>
         provider
           .onSessionStarted(started, cwd, session)
@@ -706,6 +768,7 @@ export const AntigravityDriver: ProviderDriver<
     });
     const textGeneration = yield* makeAntigravityTextGeneration({
       profileDirectory,
+      appDataDir,
       defaultModel,
       withProcess: authFlow.withProcess,
       makeRuntime: (cwd) =>
@@ -752,7 +815,9 @@ export const AntigravityDriver: ProviderDriver<
               driver: DRIVER,
               instanceId,
               detail: isAntigravitySignInRequiredError(cause)
-                ? 'Sign in to Antigravity in provider settings before refreshing models.'
+                ? useCliProfile
+                  ? ANTIGRAVITY_CLI_SIGN_IN_REQUIRED_MESSAGE
+                  : 'Sign in to Antigravity in provider settings before refreshing models.'
                 : cause._tag === 'ProviderSetupError' &&
                     (cause.operation === 'configure' ||
                       cause.operation === 'resolve' ||
@@ -767,6 +832,19 @@ export const AntigravityDriver: ProviderDriver<
             }),
       ),
     );
+
+    // In CLI-profile mode, populate models, thinking levels, runtime modes, and native commands
+    // once from the person's existing `agy` login so the model picker and mode switcher are live
+    // before the first turn. Failure (e.g. signed out or missing binary) is non-fatal.
+    if (enabled && useCliProfile) {
+      yield* (host.awaitServerReady ?? Effect.void).pipe(
+        Effect.andThen(refreshModels()),
+        Effect.catch((cause) =>
+          Effect.logDebug('Initial Antigravity model refresh skipped.', { detail: cause.detail }),
+        ),
+        Effect.forkScoped,
+      );
+    }
 
     return {
       instanceId,
