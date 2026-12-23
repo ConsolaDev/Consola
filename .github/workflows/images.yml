@@ -34,7 +34,7 @@ jobs:
   push:
     name: Push ${{ matrix.image }}
     if: vars.IMAGES_REGISTRY != ''
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: images
     permissions:
@@ -48,7 +48,7 @@ jobs:
         # Cloudflare Worker, and the Caddy image is for compose and self-hosting.
         image: [cloud-api, relay, runner, session-gateway]
     steps:
-      - uses: useblacksmith/checkout@v1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -71,12 +71,11 @@ jobs:
           username: oauth2accesstoken
           password: ${{ steps.google.outputs.access_token }}
 
-      - name: Setup Blacksmith Builder
-        uses: useblacksmith/setup-docker-builder@v1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       # Tagged with its commit, which the registry keeps for good (its tags are immutable), from
       # the same build CI checks, and its cache.
-      - uses: useblacksmith/build-push-action@v2 # v7.4.0
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: apps/${{ matrix.image }}/Dockerfile
@@ -92,7 +91,7 @@ jobs:
     name: Tell the infrastructure repository
     needs: push
     if: vars.IMAGES_REGISTRY != ''
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: images
     permissions: {}

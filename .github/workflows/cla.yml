@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   cla:
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     if: >-
       github.event_name == 'pull_request_target' ||
       (github.event.issue.pull_request &&

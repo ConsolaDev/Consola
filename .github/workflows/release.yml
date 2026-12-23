@@ -107,7 +107,7 @@ jobs:
 
   publish:
     needs: mac
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
