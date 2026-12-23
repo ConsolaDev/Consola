@@ -77,6 +77,7 @@ import { conversationBridge } from './conversationBridge';
 import type { OpenedConversation } from './conversationBridge';
 import { conversationKey, heldConversation, holdConversation } from './conversationRegistry';
 import type { HeldConversation } from './conversationRegistry';
+import type { HeldSideChats } from './conversationSideChats';
 import { makeConversationSubagents } from './conversationSubagents';
 import type { ConversationSubagents, FollowedThread, ThreadFollow } from './conversationSubagents';
 import { makeConversationRunning } from './conversationRunning';
@@ -272,6 +273,11 @@ export interface SessionConversation {
   readonly selectSideChat: (threadId: ThreadId) => void;
   /** One side chat's thread, followed over the conversation's port from the first ask on. */
   readonly sideChat: (threadId: ThreadId) => SideChatFollow;
+  /**
+   * The side chats as the view lists them, for what is drawn beside the pane (the info panel). A
+   * stand-in with no side chats (the website's demo) has none.
+   */
+  readonly sideChats?: HeldSideChats;
   /** The conversation's subagents, and which of them the person has open. */
   readonly subagents: ConversationSubagents;
   /** What the agent has running: its commands, and its local servers while they are followed. */
@@ -713,15 +719,20 @@ export function openSessionConversation(
     );
   };
 
+  const onViewChange = (onChange: () => void) => {
+    listeners.add(onChange);
+    return () => {
+      listeners.delete(onChange);
+    };
+  };
+  const selectSideChat = (threadId: ThreadId) => {
+    if (threadId !== view.selectedSideChat) show({ selectedSideChat: threadId });
+  };
+
   return {
     sessionId,
     view: () => view,
-    subscribe(onChange) {
-      listeners.add(onChange);
-      return () => {
-        listeners.delete(onChange);
-      };
-    },
+    subscribe: onViewChange,
     runCommand(command) {
       if (closed) return Promise.reject(new Error(CLOSED_WORDS));
       return conversation.then((open) =>
@@ -798,9 +809,7 @@ export function openSessionConversation(
       if (started.started) show({ selectedSideChat: started.threadId });
       return started;
     },
-    selectSideChat(threadId) {
-      if (threadId !== view.selectedSideChat) show({ selectedSideChat: threadId });
-    },
+    selectSideChat,
     sideChat(threadId) {
       const known = sideChatFollows.get(threadId);
       if (known !== undefined) return known;
@@ -808,6 +817,7 @@ export function openSessionConversation(
       sideChatFollows.set(threadId, opened);
       return opened;
     },
+    sideChats: { list: () => view.sideChats, subscribe: onViewChange, select: selectSideChat },
     subagents,
     running,
     retry() {

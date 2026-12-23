@@ -11,6 +11,7 @@
  */
 import { holdConversation } from '../services/conversationRegistry';
 import { NOTHING_RUNNING } from '../services/conversationRunning';
+import type { HeldSideChats } from '../services/conversationSideChats';
 import type { ConversationRunning } from '../services/conversationRunning';
 import { NO_SUBAGENTS } from '../services/conversationSubagents';
 import type { ConversationSubagents } from '../services/conversationSubagents';
@@ -85,6 +86,22 @@ export function fakeConversation(sessionId: string): FakeConversation {
   let sequence = 0;
   let closed = false;
   const commands: ComposerCommand[] = [];
+  const subscribe = (onChange: () => void) => {
+    listeners.add(onChange);
+    return () => {
+      listeners.delete(onChange);
+    };
+  };
+  const setView = (change: Partial<SessionConversationView>) => {
+    view = { ...view, ...change };
+    for (const listener of [...listeners]) listener();
+  };
+  // The view's own list, as the real conversation gives it; choosing one sets the view's choice.
+  const sideChats: HeldSideChats = {
+    list: () => view.sideChats,
+    subscribe,
+    select: (threadId) => setView({ selectedSideChat: threadId }),
+  };
   const conversation: FakeConversation = {
     sessionId,
     commands,
@@ -92,17 +109,9 @@ export function fakeConversation(sessionId: string): FakeConversation {
       return closed;
     },
     onCommand: async () => ({ sequence: ++sequence }),
-    setView(change) {
-      view = { ...view, ...change };
-      for (const listener of [...listeners]) listener();
-    },
+    setView,
     view: () => view,
-    subscribe(onChange) {
-      listeners.add(onChange);
-      return () => {
-        listeners.delete(onChange);
-      };
-    },
+    subscribe,
     runCommand: (command) => {
       commands.push(command);
       return conversation.onCommand(command);
@@ -118,8 +127,9 @@ export function fakeConversation(sessionId: string): FakeConversation {
     reloadComposerCatalog: () => {},
     searchComposerPaths: async () => [],
     startSideChat: async () => ({ started: false, reason: 'No side chats in this test.' }),
-    selectSideChat: () => {},
+    selectSideChat: sideChats.select,
     sideChat: () => NO_SIDE_CHAT,
+    sideChats,
     subagents: NO_SUBAGENTS_HELD,
     running: NOTHING_RUNNING_HELD,
     close() {
