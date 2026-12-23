@@ -567,7 +567,17 @@ export interface OrchestratorV2Shape {
   readonly getThreadEventSequence: (
     threadId: ThreadId,
   ) => Effect.Effect<number, OrchestratorV2Error>;
-  readonly streamStoredEvents: Stream.Stream<OrchestrationV2StoredEvent, OrchestratorV2Error>;
+  /** The last stored event of any thread: where a follower that needs no history starts. */
+  readonly getLatestEventSequence: () => Effect.Effect<number, OrchestratorV2Error>;
+  /**
+   * Every thread's events after `afterSequence`, replayed, then live. Unbounded, for the server's
+   * own followers, which must not lose their subscription when they fall behind. From 0 it reads
+   * and decodes all that every thread ever stored: a follower starts from the
+   * `getLatestEventSequence` it read before what it keeps current.
+   */
+  readonly streamStoredEvents: (
+    afterSequence: number,
+  ) => Stream.Stream<OrchestrationV2StoredEvent, OrchestratorV2Error>;
   /** Events arrive projected for the wire and shared by every subscriber; never mutate them. */
   readonly streamStoredEventsFrom: (input?: {
     readonly threadId?: ThreadId;
@@ -17799,14 +17809,15 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
         .latestSequence({ threadId })
         .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
     }),
-    streamStoredEvents: eventSink.stream().pipe(
-      Stream.mapError(
-        (cause) =>
-          new OrchestratorDomainEventStreamError({
-            cause,
-          }),
-      ),
-    ),
+    getLatestEventSequence: Effect.fn('OrchestratorV2.getLatestEventSequence')(() => {
+      return eventSink
+        .latestSequence()
+        .pipe(Effect.mapError((cause) => new OrchestratorDomainEventStreamError({ cause })));
+    }),
+    streamStoredEvents: (afterSequence) =>
+      eventSink
+        .stream({ afterSequence })
+        .pipe(Stream.mapError((cause) => new OrchestratorDomainEventStreamError({ cause }))),
     streamStoredEventsFrom: (input) =>
       eventSink.stream({ ...input, bounded: true }).pipe(
         Stream.mapError(

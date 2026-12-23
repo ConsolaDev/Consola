@@ -120,7 +120,8 @@ const makeFakeOrchestrator = Effect.gen(function* () {
         snapshotSequence: sequence,
         projection: structuredClone(thread(id)),
       })),
-    streamStoredEvents: Stream.fromPubSub(events),
+    getLatestEventSequence: () => Effect.sync(() => sequence),
+    streamStoredEvents: () => Stream.fromPubSub(events),
     streamStoredEventsFrom: () => Stream.empty,
   };
 

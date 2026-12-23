@@ -475,9 +475,17 @@ type ThreadServerView = {
 };
 ```
 
-- `snapshot()` is refreshed on every stored event by t3's unbounded
-  `streamStoredEvents`, so a pending approval is there with no client
-  connected. Project it for the wire before sending, as t3's `ws.ts` does.
+- `snapshot()` is refreshed on every stored event that can change it, so a
+  pending approval is there with no client connected: one of the session's own
+  thread, or one of a subagent's on the subagent's provider thread, which the
+  session's projection holds too, with the commands it left running
+  (`changesProjection`). It follows t3's unbounded `streamStoredEvents` from the
+  record's latest sequence (`getLatestEventSequence`), read before the snapshot:
+  nothing stored meanwhile is missed, and nothing older is read. A follower
+  never starts from 0, or from its own thread's last sequence unless it reads
+  that thread alone: the machine host's sessions share one record, so either
+  reads what every other session stored. Project the snapshot for the wire
+  before sending, as t3's `ws.ts` does.
   `snapshots()` is the same projection as a stream: the current one, then
   each that replaces it, after the refresh, so a reader never sees an event
   before `snapshot()` holds it.
@@ -597,7 +605,8 @@ type ThreadServerView = {
   `list` and `changes` are them in the order they were started (from the
   thread's context transfers, as the orchestrator's `liveSideChatIds` reads
   them), listed again after a thread is created or one of them is deleted or
-  renamed (`sideChats.subscribe`, below). With side chats, `dispatch` also
+  renamed, from the record's latest sequence, read before the list
+  (`sideChats.subscribe`, below). With side chats, `dispatch` also
   offers `SIDE_CHAT_COMMANDS`: `thread.fork` only as a side chat of the
   session's own thread from `latest_stable` into an id not under the host's
   prefix (`decideSideChatFork`), and `thread.delete` only `onlyIfUnused` and
@@ -1697,11 +1706,12 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
     `apps/runner/AGENTS.md`, "Copying a session's record out").
 - **Idle exit.** Each second the host asks `isIdle` with the server's
   `connectedClients()`, whether a turn runs (`working`), and the last activity:
-  the thread's (`lastActivityMs`) or the last moment a client was connected,
-  whichever is later; becoming ready counts as activity. When it holds, the
-  host prints `exit` (waiting `HOST_END_WRITE_WAIT` at most for its reader),
-  closes the session and exits 0. Closing has the
-  shutdown's grace too: however a session ends (idle, a failure, a signal),
+  the session's (`lastActivityMs`: a dispatch, or a stored event of any of its
+  threads, so a side chat or a subagent at work holds the exit) or the last
+  moment a client was connected, whichever is later; becoming ready counts as
+  activity. When it holds, the host prints `exit` (waiting
+  `HOST_END_WRITE_WAIT` at most for its reader), closes the session and exits 0.
+  Closing has the shutdown's grace too: however a session ends (idle, a failure, a signal),
   `runSession` arms the forced exit (`HostStopping`) before anything it
   started is closed, so a stop that hangs (a provider session's, say) ends in
   exit 1 and `consola-host: the session did not stop in time.` 15 seconds

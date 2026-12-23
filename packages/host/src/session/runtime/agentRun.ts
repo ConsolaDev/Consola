@@ -221,6 +221,8 @@ export const openAgentRun = (
     let dispatchCount = 0;
     let completion: Completion | null = null;
     let orchestratorModel = input.defaultModel;
+    // Read before the thread, so an event stored meanwhile marks it.
+    const followedFrom = yield* orchestrator.getLatestEventSequence();
     let orchestratorProjection = (yield* orchestrator.getThreadSnapshot(orchestratorId)).projection;
     const warned = new Set<string>();
 
@@ -371,7 +373,7 @@ export const openAgentRun = (
 
     // Marks the threads each batch touched, and wakes the evaluator; it never waits on the lock,
     // so t3's event stream is never held back by a tool call.
-    yield* orchestrator.streamStoredEvents.pipe(
+    yield* orchestrator.streamStoredEvents(followedFrom).pipe(
       Stream.runForEachArray((batch) =>
         Effect.sync(() => {
           for (const stored of batch) dirty.add(stored.event.threadId);
