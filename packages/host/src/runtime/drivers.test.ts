@@ -40,7 +40,7 @@ describe('defaultModelSelection', () => {
   it("picks t3's default model on the harness's default instance", () => {
     expect(defaultModelSelection('claude')).toEqual({
       instanceId: 'claudeAgent',
-      model: 'claude-opus-5-5',
+      model: 'claude-opus-5-6',
     });
     expect(defaultModelSelection('pi')).toEqual({ instanceId: 'pi', model: 'default' });
   });

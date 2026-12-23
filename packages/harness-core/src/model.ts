@@ -72,11 +72,12 @@ const PI_DRIVER_KIND = ProviderDriverKind.make('pi');
 const ACP_REGISTRY_DRIVER_KIND = ProviderDriverKind.make('acpRegistry');
 const OPENCODE_DRIVER_KIND = ProviderDriverKind.make('opencode');
 
-export const DEFAULT_MODEL = 'gpt-6-astra';
+export const DEFAULT_MODEL = 'gpt-6.3-astra';
 
 /** First model present in model/list wins; otherwise use Codex's isDefault. */
 export const PREFERRED_DEFAULT_CODEX_MODELS: readonly string[] = [
   DEFAULT_MODEL,
+  'gpt-6-astra',
   'gpt-5.6-sol',
   'gpt-5.6-terra',
 ];
@@ -90,7 +91,7 @@ export const MUSE_DEFAULT_MODEL = 'default';
 
 export const DEFAULT_MODEL_BY_PROVIDER: Partial<Record<ProviderDriverKind, string>> = {
   [CODEX_DRIVER_KIND]: DEFAULT_MODEL,
-  [CLAUDE_DRIVER_KIND]: 'claude-opus-5-5',
+  [CLAUDE_DRIVER_KIND]: 'claude-opus-5-6',
   [CURSOR_DRIVER_KIND]: 'auto',
   // Product slug meaning the current session model, never an ACP model id.
   [GROK_DRIVER_KIND]: 'grok-build',
