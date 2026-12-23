@@ -166,6 +166,30 @@ it.effect('a rowid above 2^53 does not leave a transaction open', () =>
   }).pipe(Effect.provide(SqliteClient.layer({ filename: ':memory:' }))),
 );
 
+it.effect.each([false, true])(
+  'an incremental vacuum frees every page it is asked for (worker=%s)',
+  (writerWorker) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'consola-sqlite-vacuum-' });
+      const filename = path.join(directory, 'state.sqlite');
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`PRAGMA auto_vacuum = INCREMENTAL`;
+        yield* sql`CREATE TABLE discarded (value BLOB)`;
+        yield* sql`INSERT INTO discarded VALUES (zeroblob(65536))`;
+        yield* sql`DROP TABLE discarded`;
+        const freePages = sql<{ freelist_count: number }>`PRAGMA freelist_count`.pipe(
+          Effect.map((rows) => rows[0]?.freelist_count ?? 0),
+        );
+        const before = yield* freePages;
+        assert.lengthOf(yield* sql`PRAGMA incremental_vacuum(8)`, 8);
+        assert.equal(before - (yield* freePages), 8);
+      }).pipe(Effect.provide(SqliteClient.layer({ filename, writerWorker })));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.effect('reads integers on the values path as the caller asked, cached or not', () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;

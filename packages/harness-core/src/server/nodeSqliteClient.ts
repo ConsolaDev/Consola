@@ -197,6 +197,10 @@ const hasLargeBinding = (params: readonly unknown[]): boolean => {
 // A reader refuses a database outside WAL mode with this code; retrying cannot change that.
 const NOT_WAL = 'ERR_SQLITE_NOT_WAL';
 
+// incremental_vacuum yields one zero-column row per freed page. run() stops at the first.
+// Only drain small batches: zero and overflowing counts can vacuum the entire free list.
+const incrementalVacuum = /^\s*PRAGMA\s+incremental_vacuum\s*\(\s*[1-9]\d{0,3}\s*\)/i;
+
 // Inline worker source also runs in bundles and single-executable builds without module files.
 const workerSource = `
 const { parentPort, workerData } = require("node:worker_threads");
@@ -259,7 +263,7 @@ parentPort.on("message", (request) => {
     const statement = prepare(sql, cached);
     operation = "execute";
     statement.setReadBigInts(safeIntegers);
-    if (statement.columns().length > 0) {
+    if (statement.columns().length > 0 || ${incrementalVacuum}.test(sql)) {
       statement.setReturnArrays(values);
       let rows = [];
       let bytes = 0;
@@ -817,7 +821,7 @@ const make = Effect.fn('makeWithDatabase')(function* (
       if (cached !== undefined) {
         return cached;
       }
-      const value = statement.columns().length > 0;
+      const value = statement.columns().length > 0 || incrementalVacuum.test(statement.sourceSQL);
       statementReaderCache.set(statement, value);
       return value;
     };
