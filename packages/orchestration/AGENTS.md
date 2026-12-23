@@ -103,6 +103,35 @@ The host's compositions, the session host's and the machine host's, are
 `packages/host/src/runtime/orchestration.ts` (`packages/host/AGENTS.md`, "The
 thread runtime"), its harnesses and what it hands in are `runtime/drivers.ts`.
 
+## The event log and its cleanup
+
+Every change to a thread is appended to `orchestration_events`, then applied to the projections in
+the same transaction. What a conversation shows is read from the projections; the log only serves
+clients that catch up. So over a record in a file the host composes `persistence/DatabaseStorage.ts`,
+which deletes old events (`ProjectionMaintenance.pruneEventStore`: a minute after it starts, then
+every six hours, a stamp beside the database keeping a restart from scanning early) and gives the
+freed pages back to the disk, 1024 a minute.
+
+- **At least a day of events stays.** A pass deletes only up to where the log ended at a pass a day
+  or more before.
+- **Some events are never deleted**, because something reads them: a thread's `thread.created` (the
+  legacy importer), a running run's `run.updated` (Codex's usage history), the newest event of each
+  thread (its snapshot's sequence, and the next event's version), and an event whose prompt a
+  later one borrows (`promptSequence`). A new reader of old events adds its own to that list in
+  `pruneEvents`, or reads a projection.
+- **Newest first.** An event goes before the one it borrows its prompt from, so a pass cut short, or
+  read halfway, leaves no event that cannot be decoded.
+- **The boundary comes first.** `prunedThroughSequence` is written before anything below it is
+  deleted. Whoever replays events after a cursor asks for it before the read and again after it, and
+  takes a snapshot when the cursor is below it.
+- **Nothing rebuilds a projection from the log.** A migration that needs old values reads the
+  projections. Only `testkit/ProjectionReplay.ts` replays a whole log, one that was never cleaned.
+- **A command's receipt outlives its events**, so an id sent again is answered as already done, with
+  its sequence and no events.
+- **A pass also ends what a deletion left undone**: the content of a deleted thread whose own
+  `thread-content.purge` could not run then, and an imported v1 thread's v1 events and receipts. It
+  touches no thread that is not deleted, nor a deleted one that a live fork still shows.
+
 ## Its entry points
 
 Every source file, by its path under `src/`
@@ -147,6 +176,10 @@ host runs but a kept file names, or a test: the settlement service and the
 pull request sync (`orchestration-v2/ThreadSettlementService.ts`,
 `PullRequestSyncReactor.ts`), which only `ProjectionSettlement.test.ts` and
 `SubagentProjection.test.ts` reach.
+
+The database's cleanup came without t3's Storage settings, its status stream and
+its repair of a stopped server's database, and it deletes no finished step or
+tool output, which t3 does past 1 GiB.
 
 It also cut what the fork left behind in t3's copy (the orchestration was the
 last to import it, and the copy is gone):

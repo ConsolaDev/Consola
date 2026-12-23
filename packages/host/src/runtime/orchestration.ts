@@ -31,6 +31,7 @@ import * as ProviderContinuationService from '@consola/orchestration/orchestrati
 import * as ProviderRuntimeRecoveryService from '@consola/orchestration/orchestration-v2/ProviderRuntimeRecoveryService.ts';
 import * as ProviderSessionManager from '@consola/orchestration/orchestration-v2/ProviderSessionManager.ts';
 import * as RuntimeLayer from '@consola/orchestration/orchestration-v2/runtimeLayer.ts';
+import * as DatabaseStorage from '@consola/orchestration/persistence/DatabaseStorage.ts';
 import * as SqlitePersistence from '@consola/orchestration/persistence/Sqlite.ts';
 import * as ManagedPolicy from '@consola/orchestration/policy/ManagedPolicy.ts';
 import * as PortScanner from '@consola/orchestration/preview/PortScanner.ts';
@@ -113,7 +114,8 @@ export interface CompositionOptions {
   /**
    * Where the record lives: `memory`, t3's in-memory SQLite, gone with the composition; or
    * `file`, t3's SQLite file in the state folder (`<stateDir>/userdata/statev2.sqlite`, its
-   * `ServerConfig.dbPath`), kept from one start to the next.
+   * `ServerConfig.dbPath`), kept from one start to the next, and so cleaned of the events its
+   * threads no longer need (t3's schedule, `DatabaseStorage`).
    */
   readonly record: 'memory' | 'file';
   /**
@@ -354,6 +356,9 @@ const makeOrchestration = <R>(
       Layer.provide(ProviderContinuationRequests.layer),
       Layer.provide(RuntimeLayer.layer),
     ),
+    options.record === 'file'
+      ? DatabaseStorage.layer.pipe(Layer.provide(RuntimeLayer.layer))
+      : Layer.empty,
   ).pipe(
     Layer.provideMerge(RuntimeLayer.layerProjectService),
     Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
