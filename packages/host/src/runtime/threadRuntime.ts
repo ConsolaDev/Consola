@@ -129,7 +129,8 @@ export type ThreadHandle = {
   snapshotSequence(): number;
   /**
    * `snapshot()` now, then each projection that replaces it: one per refresh, after every stored
-   * event and every dispatch, so a reader sees what `snapshot()` would answer at that moment.
+   * event that can change it and every dispatch, so a reader sees what `snapshot()` would answer
+   * at that moment.
    */
   snapshots(): Stream.Stream<OrchestrationV2ThreadProjection>;
   /**
@@ -240,7 +241,10 @@ export type ThreadHandle = {
   appDocument(attachmentId: string): Effect.Effect<Uint8Array | null>;
   /** What t3's server-config RPC reads: `ThreadServerView`. */
   readonly server: ThreadServerView;
-  /** When the thread last did anything: a stored event or a dispatch, in epoch milliseconds. */
+  /**
+   * When the session last did anything, in epoch milliseconds: a dispatch, or a stored event of
+   * any thread of its composition, so a session host's side chat or subagent at work counts.
+   */
   lastActivityMs(): number;
   /**
    * Fails once the stream that keeps `snapshot()` current ends (t3's `streamStoredEvents`, which
@@ -772,6 +776,19 @@ const SIDE_CHAT_LIST_EVENTS: ReadonlySet<string> = new Set([
   'thread.metadata-updated',
 ]);
 
+/**
+ * Whether a stored event can change what `projection` holds: one of its own thread, or one of a
+ * subagent's thread on the subagent's provider thread, which its parent's projection holds too
+ * (with the commands it left running).
+ */
+const changesProjection = (
+  { event }: ThreadEvent,
+  { thread, subagents }: OrchestrationV2ThreadProjection,
+): boolean =>
+  event.threadId === thread.id ||
+  (event.type === 'provider-thread.updated' &&
+    subagents.some((subagent) => subagent.childThreadId === event.threadId));
+
 /** The record's own word that a thread is a side chat of `sessionThreadId`. */
 const isSideChatOf = (shell: OrchestrationV2ThreadShell, sessionThreadId: ThreadId): boolean =>
   shell.lineage.sideChat === true && shell.lineage.parentThreadId === sessionThreadId;
@@ -893,10 +910,9 @@ const followSideChats = Effect.fn('ThreadRuntime.followSideChats')(function* (
     return listed;
   });
 
-  // Read before the list, so an event stored meanwhile is past it and lists them again.
-  const lastListedAt = yield* orchestrator
-    .getThreadEventSequence(threadId)
-    .pipe(Effect.orElseSucceed(() => 0));
+  // Read before the list, so an event stored meanwhile is past it and lists them again. Every
+  // thread's last, not the session's own, which on a quiet session has the whole record after it.
+  const listedFrom = yield* orchestrator.getLatestEventSequence().pipe(Effect.mapError(reading));
   const listed = yield* SubscriptionRef.make(yield* listSideChats);
   let listedIds: ReadonlySet<string> = new Set((yield* SubscriptionRef.get(listed)).map(byId));
   const listAgain = Effect.gen(function* () {
@@ -906,10 +922,9 @@ const followSideChats = Effect.fn('ThreadRuntime.followSideChats')(function* (
       yield* SubscriptionRef.set(listed, next);
     }
   });
-  yield* orchestrator.streamStoredEvents.pipe(
+  yield* orchestrator.streamStoredEvents(listedFrom).pipe(
     Stream.filter(
-      ({ sequence, event }) =>
-        sequence > lastListedAt &&
+      ({ event }) =>
         SIDE_CHAT_LIST_EVENTS.has(event.type) &&
         'threadId' in event &&
         event.threadId !== threadId &&
@@ -1096,6 +1111,10 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
       .pipe(Effect.mapError(failed('open')), toStderr);
   }
 
+  // Read before the snapshot, so an event stored meanwhile is past it and reads the thread again.
+  const followedFrom = yield* orchestrator
+    .getLatestEventSequence()
+    .pipe(Effect.mapError(failed('open')));
   let current = yield* orchestrator
     .getThreadSnapshot(threadId)
     .pipe(Effect.mapError(failed('open')));
@@ -1114,19 +1133,26 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
     }),
   );
 
-  // Every stored event refreshes the snapshot, so a request waits there with no one
-  // watching. `streamStoredEvents` is the unbounded subscription t3 gives its workers: it
-  // ends only with the orchestration, so its end, or its failure, ends the session
-  // (`ended`). Its interruption, as the scope closes, is the session's own stop, and quiet.
+  // Every stored event that can change the snapshot refreshes it, so a request waits there with
+  // no one watching; any other counts as activity alone (`lastActivityMs`).
+  // `streamStoredEvents` is the unbounded subscription t3 gives its workers: it ends only with
+  // the orchestration, so its end, or its failure, ends the session (`ended`). Its
+  // interruption, as the scope closes, is the session's own stop, and quiet.
   const streamEnded = yield* Deferred.make<never, ThreadStreamEnded>();
+  const following = orchestrator.streamStoredEvents(followedFrom);
   const storedEvents =
-    endEventsAfter === undefined
-      ? orchestrator.streamStoredEvents
-      : orchestrator.streamStoredEvents.pipe(Stream.take(endEventsAfter));
+    endEventsAfter === undefined ? following : following.pipe(Stream.take(endEventsAfter));
   yield* storedEvents.pipe(
-    Stream.filter((stored) => stored.sequence > current.snapshotSequence),
-    Stream.runForEachArray(() =>
-      refresh.pipe(
+    Stream.runForEachArray((batch) =>
+      Effect.gen(function* () {
+        lastActivity = yield* Clock.currentTimeMillis;
+        const isStale = batch.some(
+          (stored) =>
+            stored.sequence > current.snapshotSequence &&
+            changesProjection(stored, current.projection),
+        );
+        if (isStale) yield* refresh;
+      }).pipe(
         Effect.catchCause((cause) => Effect.logError('Session snapshot refresh failed.', cause)),
       ),
     ),
