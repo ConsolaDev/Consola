@@ -280,7 +280,7 @@ export function runOrchestratorV2Scenario(
       let releaseWatch:
         | { readonly threadId: ThreadId; readonly released: Deferred.Deferred<void> }
         | undefined;
-      yield* orchestrator.streamStoredEvents.pipe(
+      yield* orchestrator.streamStoredEvents(0).pipe(
         Stream.runForEach((stored) =>
           Ref.update(observedStoredEvents, (existing) => [...existing, stored]).pipe(
             Effect.andThen(

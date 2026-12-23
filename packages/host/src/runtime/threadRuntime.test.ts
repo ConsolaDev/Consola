@@ -10,22 +10,27 @@ import type {
   ModelSelection,
   OrchestrationV2Command,
   OrchestrationV2Run,
+  OrchestrationV2StoredEvent,
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadStreamItem,
   RuntimeMode,
 } from '@consola/conversation';
 import type { OrchestratorV2ScenarioResult } from '@consola/orchestration/testing';
 import * as Clock from 'effect/Clock';
+import * as Context from 'effect/Context';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Logger from 'effect/Logger';
 import * as Option from 'effect/Option';
+import * as PubSub from 'effect/PubSub';
 import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
+import * as SqlClient from 'effect/sql/SqlClient';
+import * as Orchestrator from '@consola/orchestration/orchestration-v2/Orchestrator.ts';
 import { projectThreadProjectionForWire } from '@consola/orchestration/orchestration-v2/WireProjection.ts';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
-import { hostCommandId, hostMessageId } from '../core/commandPolicy.ts';
+import { hostCommandId, hostMessageId, OFFERED_COMMANDS } from '../core/commandPolicy.ts';
 import type { SessionSpec } from '../core/sessionSpec.ts';
 import {
   foldThreadStream,
@@ -46,6 +51,7 @@ import {
   withState,
 } from '../testing/replay.ts';
 import { lastRunStatus } from '../session/runtime/agentRun.ts';
+import { layerComposition } from './orchestration.ts';
 import * as ThreadRuntime from './threadRuntime.ts';
 
 /**
@@ -1392,4 +1398,251 @@ describe('ThreadRuntime', () => {
       REPLAY_TIMEOUT_MS,
     );
   });
+});
+
+/** One record that two sessions share, as the machine host's sessions do. */
+describe('a session on a record that others share', () => {
+  type OrchestratorShape = Orchestrator.OrchestratorV2['Service'];
+
+  /** What a test changes of the orchestrator a session is opened on. */
+  type Changed = (orchestrator: OrchestratorShape) => Partial<OrchestratorShape>;
+
+  type SharedRecord = {
+    readonly threadId: ThreadId;
+    /** The other session's thread. */
+    readonly other: ThreadId;
+    /** The orchestrator itself: what is dispatched here reaches the session as stored events only. */
+    readonly orchestrator: OrchestratorShape;
+    /**
+     * Makes everything the other session stored unreadable, all of it later than the session's own
+     * last event: only a reader that goes through it finds out, and fails on it.
+     */
+    readonly spoilOther: Effect.Effect<void>;
+    readonly open: (
+      changed?: Changed,
+    ) => Effect.Effect<ThreadRuntime.ThreadHandle, ThreadRuntime.ThreadRuntimeError, Scope.Scope>;
+  };
+
+  const withSharedRecord = <A, E>(
+    body: (record: SharedRecord) => Effect.Effect<A, E, Scope.Scope>,
+  ) =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const context = yield* ThreadRuntime.buildComposition(
+          layerComposition({
+            stateDir,
+            instances: { harness: 'claude' },
+            record: 'memory',
+            ports: 'none',
+          }),
+          (cause) =>
+            new ThreadRuntime.ThreadRuntimeError({
+              sessionId: 'session-sprocket-quiet',
+              operation: 'open',
+              cause,
+            }),
+        );
+        const orchestrator = Context.get(context, Orchestrator.OrchestratorV2);
+        const open = (spec: SessionSpec, changed: Changed = () => ({})) =>
+          ThreadRuntime.openSessionIn(
+            Context.add(context, Orchestrator.OrchestratorV2, {
+              ...orchestrator,
+              ...changed(orchestrator),
+            }),
+            spec,
+            ThreadRuntime.NOTHING_ADDED,
+            {
+              runtimeMode: ThreadRuntime.HOST_RUNTIME_MODE,
+              commands: OFFERED_COMMANDS,
+              textModel: 'none',
+              stop: 'commands',
+              running: 'none',
+            },
+          ).pipe(Effect.map(({ handle }) => handle));
+
+        const spec = sessionSpec('quiet', stateDir);
+        const busy = sessionSpec('busy', stateDir);
+        yield* Effect.scoped(open(spec));
+        yield* Effect.scoped(open(busy));
+        const other = ThreadId.make(busy.sessionId);
+        const sql = Context.get(context, SqlClient.SqlClient);
+        return yield* body({
+          threadId: ThreadId.make(spec.sessionId),
+          other,
+          orchestrator,
+          spoilOther: sql`
+            UPDATE orchestration_events SET payload_json = '{}' WHERE stream_id = ${other}
+          `.pipe(Effect.orDie, Effect.asVoid),
+          open: (changed) => open(spec, changed),
+        });
+      }).pipe(Effect.scoped),
+    ).pipe(Effect.runPromise);
+
+  const renamed = (threadId: ThreadId, title: string): OrchestrationV2Command => ({
+    type: 'thread.metadata.update',
+    commandId: CommandId.make(`command:${threadId}:rename:${title}`),
+    threadId,
+    title,
+  });
+
+  const forked = (sourceThreadId: ThreadId, targetThreadId: ThreadId): OrchestrationV2Command => ({
+    type: 'thread.fork',
+    createdBy: 'user',
+    creationSource: 'web',
+    commandId: CommandId.make(`command:${targetThreadId}:fork`),
+    sourceThreadId,
+    targetThreadId,
+    sourcePoint: { type: 'latest_stable' },
+    title: 'Side chat',
+    sideChat: true,
+  });
+
+  const until = (done: () => boolean) =>
+    Effect.gen(function* () {
+      while (!done()) yield* Effect.sleep(Duration.millis(5));
+    }).pipe(Effect.timeout(Duration.seconds(10)));
+
+  /** Waits until the followed list of side chats has exactly these titles. */
+  const sideChatsTitled = (handle: ThreadRuntime.ThreadHandle, titles: readonly string[]) =>
+    (handle.sideChats?.changes ?? Stream.empty).pipe(
+      Stream.map((chats) => chats.map((chat) => chat.title)),
+      Stream.filter((listed) => listed.join() === titles.join()),
+      Stream.runHead,
+      Effect.timeout(Duration.seconds(10)),
+    );
+
+  it(
+    'opens without reading what other sessions stored, and follows its own thread and side chats',
+    () =>
+      withSharedRecord(({ threadId, orchestrator, spoilOther, open }) =>
+        Effect.gen(function* () {
+          yield* spoilOther;
+          const handle = yield* open();
+          yield* Effect.gen(function* () {
+            yield* orchestrator.dispatch(renamed(threadId, 'Fix the parser'));
+            yield* waitForSnapshot(handle, ({ thread }) => thread.title === 'Fix the parser');
+
+            const sideChat = ThreadId.make(`${threadId}-side-1`);
+            yield* orchestrator.dispatch(forked(threadId, sideChat));
+            yield* sideChatsTitled(handle, ['Side chat']);
+            yield* orchestrator.dispatch(renamed(sideChat, 'Where is the lexer?'));
+            yield* sideChatsTitled(handle, ['Where is the lexer?']);
+            yield* orchestrator.dispatch({
+              type: 'thread.delete',
+              commandId: CommandId.make(`command:${sideChat}:delete`),
+              threadId: sideChat,
+            });
+            yield* sideChatsTitled(handle, []);
+          }).pipe(Effect.raceFirst(handle.ended));
+        }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  it(
+    'counts another thread’s event as activity, and reads its own thread again only for its own',
+    () =>
+      withSharedRecord(({ threadId, other, orchestrator, open }) =>
+        Effect.gen(function* () {
+          const reads: ThreadId[] = [];
+          const handle = yield* open(({ getThreadSnapshot }) => ({
+            getThreadSnapshot: (id) =>
+              Effect.suspend(() => {
+                reads.push(id);
+                return getThreadSnapshot(id);
+              }),
+          }));
+          expect(reads).toEqual([threadId]);
+
+          // A session host's side chats and subagents work on other threads than the session's: it
+          // is not idle while they do (`session/core/idle.ts`).
+          const quietSince = handle.lastActivityMs();
+          yield* Effect.sleep(Duration.millis(20));
+          yield* orchestrator.dispatch(renamed(other, 'Read the logs'));
+          yield* until(() => handle.lastActivityMs() > quietSince);
+          expect(reads).toEqual([threadId]);
+
+          yield* orchestrator.dispatch(renamed(threadId, 'Fix the parser'));
+          yield* waitForSnapshot(handle, ({ thread }) => thread.title === 'Fix the parser');
+          expect(reads.length).toBeGreaterThan(1);
+        }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  it(
+    'reads its own thread again for a subagent’s provider thread, which it holds and the subagent’s stores',
+    () =>
+      withSharedRecord(({ other: subagent, open }) =>
+        Effect.gen(function* () {
+          // Kept for a follower that subscribes a moment later.
+          const live = yield* PubSub.unbounded<OrchestrationV2StoredEvent>({ replay: 2 });
+          const store = (type: OrchestrationV2StoredEvent['event']['type']) =>
+            PubSub.publish(live, {
+              sequence: Number.MAX_SAFE_INTEGER,
+              commandId: null,
+              event: { type, threadId: subagent },
+            } as unknown as OrchestrationV2StoredEvent);
+          let reads = 0;
+          const handle = yield* open(({ getThreadSnapshot, streamStoredEvents }) => ({
+            getThreadSnapshot: (id) =>
+              getThreadSnapshot(id).pipe(
+                Effect.map((read) => {
+                  reads += 1;
+                  const subagents = [
+                    { childThreadId: subagent },
+                  ] as unknown as OrchestrationV2ThreadProjection['subagents'];
+                  return { ...read, projection: { ...read.projection, subagents } };
+                }),
+              ),
+            streamStoredEvents: (afterSequence) =>
+              Stream.merge(streamStoredEvents(afterSequence), Stream.fromPubSub(live)),
+          }));
+
+          const quietSince = handle.lastActivityMs();
+          yield* Effect.sleep(Duration.millis(20));
+          yield* store('turn-item.updated');
+          yield* until(() => handle.lastActivityMs() > quietSince);
+          expect(reads).toBe(1);
+          yield* store('provider-thread.updated');
+          yield* until(() => reads === 2);
+        }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  it(
+    'misses nothing stored while it opens: between its reads and what it follows',
+    () =>
+      withSharedRecord(({ threadId, orchestrator, open }) =>
+        Effect.gen(function* () {
+          const during = (command: OrchestrationV2Command) =>
+            orchestrator.dispatch(command).pipe(Effect.orDie);
+          let snapshotRead = false;
+          let sideChatsRead = false;
+          const handle = yield* open(({ getThreadSnapshot, getThreadRecords }) => ({
+            getThreadSnapshot: (id) =>
+              getThreadSnapshot(id).pipe(
+                Effect.tap(() => {
+                  if (snapshotRead) return Effect.void;
+                  snapshotRead = true;
+                  return during(renamed(threadId, 'Fix the parser'));
+                }),
+              ),
+            getThreadRecords: (id, fields, filter) =>
+              getThreadRecords(id, fields, filter).pipe(
+                Effect.tap(() => {
+                  if (sideChatsRead) return Effect.void;
+                  sideChatsRead = true;
+                  return during(forked(threadId, ThreadId.make(`${threadId}-side-1`)));
+                }),
+              ),
+          }));
+          expect([snapshotRead, sideChatsRead]).toEqual([true, true]);
+          yield* waitForSnapshot(handle, ({ thread }) => thread.title === 'Fix the parser');
+          yield* sideChatsTitled(handle, ['Side chat']);
+        }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
 });
