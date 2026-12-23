@@ -448,6 +448,7 @@ type ThreadHandle = {
   snapshotSequence(): number; // the last stored event snapshot() holds
   snapshots(): Stream<OrchestrationV2ThreadProjection>; // snapshot() now, then each newer one
   events(afterSequence?: number): Stream<OrchestrationV2StoredEvent, ThreadRuntimeError>;
+  prunedThrough: Effect<number, ThreadRuntimeError>; // events up to here may be gone from the record
   dispatch(
     command: OrchestrationV2Command,
   ): Effect<{ sequence: number }, NotOfferedError | ThreadRuntimeError>;
@@ -491,7 +492,9 @@ type ThreadServerView = {
 - `events(after)` is t3's `streamStoredEventsFrom({ threadId, afterSequence })`:
   stored events replayed, then live, projected for the wire. To join a
   snapshot, read `snapshotSequence()` and `snapshot()` together and pass that
-  sequence: no event is missed or repeated (Review Focus 2).
+  sequence: no event is missed or repeated (Review Focus 2). After a sequence
+  below `prunedThrough` it may leave events out: a record on disk is cleaned of
+  its old ones ("The machine host").
 - `dispatch` asks `decideCommand` first, with its program's list
   (`OpenPolicy.commands`), and refuses anything not offered with
   `NotOfferedError`, before t3 sees it. What both programs offer
@@ -801,7 +804,10 @@ port does not close an idle chat.
   `snapshot()` together, sends the snapshot projected for the wire, then
   `events(snapshotSequence)` through t3's live coalescer: nothing missed or
   repeated (Review Focus 2). A cursor (`afterSequence`) is replayed as t3
-  replays it (`decideThreadResume`), or answered with a snapshot. Each client
+  replays it (`decideThreadResume`), or answered with a snapshot. One that
+  missed events the record no longer holds (`prunedThrough`) always gets the
+  snapshot, never a replay with holes: asked before the events are read, and
+  again after, as a cleanup may run meanwhile. Each client
   is its own subscription, and a command runs once whoever sends it (Review
   Focus 4).
 - **The environment is the session.** The config's environment id is the
@@ -2367,7 +2373,7 @@ own:
 | --- | --- | --- |
 | Who may connect | a pass, then a ticket, on a port; a session's CLI to `/mcp` with its token | desktop main, over a Unix socket only the person's user can open; a session's CLI to `/mcp` on a loopback port, with its token |
 | Sessions per process | one | many, on one composition |
-| Where the record lives | t3's in-memory SQLite | t3's SQLite file in the state folder, kept |
+| Where the record lives | t3's in-memory SQLite | t3's SQLite file in the state folder, kept, its old events deleted |
 | What goes out | the lines on stdout the runner reads | nothing: one ready line for main |
 
 ```
@@ -2494,6 +2500,11 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   the folder's project the record holds it on (another is a `409`, as for an open session). A
   message sent then goes on in the same thread, and t3 resumes the CLI's own conversation from the
   record (Claude's `resume`), as its server does after a restart.
+  The record's event log would grow for good, so the composition deletes the events its threads no
+  longer need and gives the space back to the disk, a little at a time while the host runs
+  (`packages/orchestration/AGENTS.md`, "The event log and its cleanup"). No conversation changes:
+  each is read from the projections, which it leaves alone. `<state-dir>/userdata/compacted-at` holds
+  when it last ran.
 - **The state folder** (`machine/adapters/stateFolder.ts`, before t3 opens anything in it): made
   `0700` when it is not there, and one that is there must be the user's own and private, as the
   socket's folder; t3's `userdata/` is made `0700`, and the record and the settings `0600` (SQLite
@@ -2670,7 +2681,10 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   approval asked and answered on the session's thread) and over made-up records (another session's,
   a fork's, a loop, one too deep), and `adapters/rpcServer.test.ts` the socket (one followed as it
   works, its items and an image it opened read, a relative path's not, uploads and app requests
-  refused). That a no's turn hands the SDK `settingSources:
+  refused). `machine/runtime/machineSessions.test.ts` moves the clock over the production
+  composition: old events gone after a day with the conversation unchanged, nothing touched once the
+  host stopped, and a session host's record never cleaned; `adapters/rpcServer.test.ts` serves a
+  record so cleaned. That a no's turn hands the SDK `settingSources:
   ["user"]` is harness-claude's test (`ClaudeAdapterV2.test.ts`, with title generation's in
   `ClaudeTextGeneration.test.ts`): the replay stands in for the adapter here.
   `machine/machineBundle.test.ts` builds the

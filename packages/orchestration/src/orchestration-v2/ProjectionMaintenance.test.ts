@@ -392,6 +392,47 @@ it.effect('keeps an anchor that a row appended during the pass borrows from', ()
   ).pipe(Effect.provide(layerTest)),
 );
 
+it.effect('a prune cut short leaves a stream that still decodes, and the next one ends it', () =>
+  Effect.gen(function* () {
+    const sink = yield* EventSink.EventSinkV2;
+    const eventStore = yield* EventStore.EventStoreV2;
+    const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+    const now = yield* DateTime.now;
+    const threadId = ThreadId.make('thread:prune-cut-short');
+    yield* sink.write({ events: [threadCreated(makeThread(threadId, now), now)] });
+    yield* sink.write({ events: subagentEvents(threadId, now, 0) });
+    // More than one page between the prompt and the rows that borrow it.
+    for (let revision = 0; revision < 60; revision += 1) {
+      yield* sink.write({ events: [itemEvent(threadId, now, itemSpecs[0], revision)] });
+    }
+    yield* sink.write({ events: subagentEvents(threadId, now, 0, 'repeat') });
+    yield* sink.write({ events: [itemEvent(threadId, now, itemSpecs[1], 0)] });
+    yield* maintenance.pruneEventStore();
+    yield* TestClock.adjust('1 day');
+
+    let deletes = 0;
+    const cutTheSecondDelete: Statement.Transformer = (statement) => {
+      if (!statement.compile()[0].includes('DELETE FROM orchestration_events')) {
+        return Effect.succeed(statement);
+      }
+      deletes += 1;
+      return deletes === 2 ? Effect.die('cut short') : Effect.succeed(statement);
+    };
+    const cut = yield* maintenance
+      .pruneEventStore()
+      .pipe(Effect.provideService(Statement.CurrentTransformer, cutTheSecondDelete), Effect.exit);
+    assert.isTrue(cut._tag === 'Failure');
+
+    const left = Array.from(yield* eventStore.read({ threadId }).pipe(Stream.runCollect));
+    assert.isAbove(left.length, 2);
+    assert.isAbove((yield* maintenance.pruneEventStore()).deletedEventCount, 0);
+    assert.deepEqual(yield* remainingEventIds(threadId), [
+      'event:turn-item-compaction:thread',
+      'event:turn-item-compaction:reasoning:0',
+    ]);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 function messageUpdated(threadId: ThreadId, now: DateTime.Utc, text: string) {
   return {
     id: EventId.make(`event:purge:${threadId}:message`),

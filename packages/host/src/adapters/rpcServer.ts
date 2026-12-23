@@ -780,6 +780,20 @@ const layerHandlers = (
             // host restarted under the client) gets a snapshot, as in t3.
             const highWater = thread.snapshotSequence();
             if (afterSequence > highWater) return snapshotThenLive();
+            // Events the record no longer holds cannot be replayed. A cursor at the high water
+            // missed none of them, however old it is.
+            const missedDeletedEvents = runtime.prunedThrough.pipe(
+              Effect.map(
+                (prunedThrough) => afterSequence < highWater && afterSequence < prunedThrough,
+              ),
+              Effect.mapError((cause) =>
+                projectionError(
+                  `Failed while replaying orchestration V2 thread ${threadId}`,
+                  cause,
+                ),
+              ),
+            );
+            if (yield* missedDeletedEvents) return snapshotThenLive();
             const replayed =
               afterSequence === highWater
                 ? []
@@ -797,6 +811,9 @@ const layerHandlers = (
                       ),
                     ),
                   );
+            // A cleanup says how far it goes before it deletes, so one that ran during the read
+            // shows here.
+            if (yield* missedDeletedEvents) return snapshotThenLive();
             // A replay that recreates the thread is answered with its snapshot, as in t3.
             if (replayed.some((item) => item.event.type === 'thread.created')) {
               return snapshotThenLive();
