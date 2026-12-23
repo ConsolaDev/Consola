@@ -37,7 +37,7 @@ jobs:
       (github.event.action == 'labeled' && github.event.label.name == 'e2e') ||
       (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'e2e'))
     # The platform Consola ships on, and the one the release workflow tests.
-    runs-on: macos-15
+    runs-on: blacksmith-6vcpu-macos-15
     timeout-minutes: 45
     strategy:
       fail-fast: false
