@@ -50,6 +50,7 @@ import * as CommandOutputHub from '@consola/orchestration/orchestration-v2/Comma
 import * as Orchestrator from '@consola/orchestration/orchestration-v2/Orchestrator.ts';
 import * as ProviderSessionManager from '@consola/orchestration/orchestration-v2/ProviderSessionManager.ts';
 import * as PortScanner from '@consola/orchestration/preview/PortScanner.ts';
+import * as OrchestrationEventStore from '@consola/orchestration/persistence/OrchestrationEventStore.ts';
 import * as ProjectService from '@consola/orchestration/project/ProjectService.ts';
 import * as ProviderRegistry from '@consola/orchestration/provider/ProviderRegistry.ts';
 import * as ServerSettings from '@consola/orchestration/serverSettings.ts';
@@ -139,6 +140,12 @@ export type ThreadHandle = {
    * `snapshot()` together, then pass that sequence: no event is missed or repeated.
    */
   events(afterSequence?: number): Stream.Stream<ThreadEvent, ThreadRuntimeError>;
+  /**
+   * How far the record's old events were deleted, whichever thread's they were: `events` after a
+   * sequence below it may leave some out, so a client that asks for those takes a snapshot. 0 for
+   * a record that was never cleaned (the session host's never is).
+   */
+  readonly prunedThrough: Effect.Effect<number, ThreadRuntimeError>;
   /**
    * Runs one of the commands the session's program offers (`decideCommand` over
    * `OpenPolicy.commands`, with `SIDE_CHAT_COMMANDS` where the session offers side chats) on the
@@ -1234,6 +1241,10 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
     snapshotSequence: () => current.snapshotSequence,
     snapshots: () => SubscriptionRef.changes(projections),
     events: threadEvents,
+    prunedThrough: Context.get(
+      context,
+      OrchestrationEventStore.OrchestrationEventStore,
+    ).prunedThroughSequence.pipe(Effect.mapError(failed('events'))),
     dispatch: Effect.fn('ThreadHandle.dispatch')(function* (command) {
       if (decideCommand(command.type, offered) === 'not-offered') {
         return yield* new NotOfferedError({ commandType: command.type });

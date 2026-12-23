@@ -33,6 +33,7 @@ import type { ProviderReplayGate } from '@consola/harness-testing/replayGate';
 import type { ServerProvider } from '@consola/harness-core';
 import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
+import * as Context from 'effect/Context';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
@@ -47,11 +48,15 @@ import * as HttpServerRequest from 'effect/http/HttpServerRequest';
 import * as HttpServerResponse from 'effect/http/HttpServerResponse';
 import * as Redacted from 'effect/Redacted';
 import * as Schema from 'effect/Schema';
+import * as TestClock from 'effect/testing/TestClock';
 import { PASS_AUDIENCE, PASS_MAX_LIFETIME_SECONDS, PASS_TYPE } from '@consola/runner-protocol';
 import { decodeJwt, SignJWT } from 'jose';
+import * as ProjectionMaintenance from '@consola/orchestration/orchestration-v2/ProjectionMaintenance.ts';
 import { userFacingDispatchErrorMessage } from '@consola/orchestration/orchestration-v2/UserFacingErrors.ts';
+import * as OrchestrationEventStore from '@consola/orchestration/persistence/OrchestrationEventStore.ts';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import type { SessionSpec } from '../core/sessionSpec.ts';
+import { layerCompositionForTests } from '../runtime/orchestration.ts';
 import type { ThreadHandle } from '../runtime/threadRuntime.ts';
 import * as ThreadRuntime from '../runtime/threadRuntime.ts';
 import { isolateMachine } from '../testing/machine.ts';
@@ -91,7 +96,7 @@ import {
   TURN_ITEM_IMAGE_WS_METHODS,
 } from '@consola/conversation/turnItemImage';
 import type { TurnItemImage } from '@consola/conversation/turnItemImage';
-import { HOST_ID_PREFIX } from '../core/commandPolicy.ts';
+import { HOST_ID_PREFIX, MACHINE_HOST_COMMANDS } from '../core/commandPolicy.ts';
 import {
   MCP_APP_REPLAY_FIXTURE,
   replayMcpAnswers,
@@ -445,6 +450,11 @@ const takeUntil = Effect.fn('takeUntil')(function* (
 });
 
 const isEvent = (item: StreamItem): item is EventItem => item.kind === 'event';
+
+/** A test's composition over a record in a file could not be built. */
+class MachineRecordFailed extends Schema.TaggedError<MachineRecordFailed>()('MachineRecordFailed', {
+  cause: Schema.Defect(),
+}) {}
 
 /** The event that carries the `simple` fixture's answer, complete. */
 const isAnswer = (item: StreamItem) =>
@@ -2170,6 +2180,200 @@ describe("an ended session's record: what is kept reads back as the live session
           ).toBe(true);
           expect(projectionJson(stored)).toEqual(projectionJson(foldThreadStream(live)));
         }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+});
+
+describe('a record on disk whose old events were deleted', () => {
+  /** A session over a record in a file, and what a test does to that record. */
+  type Kept = Pick<Served, 'spec' | 'handle' | 'modelSelection'> & {
+    readonly messages: readonly string[];
+    /** Runs a cleanup as it would run `days` from now. */
+    readonly prune: (days: number) => Effect.Effect<{ readonly deletedEventCount: number }>;
+    /** How many events the record holds, and how far they were deleted. */
+    readonly log: Effect.Effect<{ readonly events: number; readonly prunedThrough: number }>;
+    /** Serves `runtime`, and answers how a client connects to it. */
+    readonly serve: (
+      runtime: ThreadHandle,
+    ) => Effect.Effect<Effect.Effect<HostClient, ConnectError, Scope.Scope>, never, Scope.Scope>;
+  };
+
+  const withRecordInAFile = <A, E>(
+    name: string,
+    body: (kept: Kept) => Effect.Effect<A, E, Scope.Scope>,
+  ) =>
+    Effect.gen(function* () {
+      const { variant, transcript, messages, cwd } = yield* loadReplay(name);
+      return yield* withState((stateDir) =>
+        Effect.gen(function* () {
+          const spec = sessionSpec(name, cwd, variant.modelSelection);
+          const context = yield* ThreadRuntime.buildComposition(
+            layerCompositionForTests(
+              { stateDir, instances: { harness: 'claude' }, record: 'file', ports: 'none' },
+              [replayClaudeDriver(transcript)],
+            ),
+            (cause) => new MachineRecordFailed({ cause }),
+          );
+          const { handle } = yield* ThreadRuntime.openSessionIn(
+            context,
+            spec,
+            ThreadRuntime.NOTHING_ADDED,
+            {
+              runtimeMode: 'full-access',
+              commands: MACHINE_HOST_COMMANDS,
+              textModel: 'none',
+              stop: 'commands',
+              running: 'none',
+            },
+          );
+          const maintenance = Context.get(context, ProjectionMaintenance.ProjectionMaintenanceV2);
+          const events = Context.get(context, OrchestrationEventStore.OrchestrationEventStore);
+          const prune = Effect.fn('prune')(function* (days: number) {
+            const later = yield* TestClock.make();
+            yield* later.setTime(
+              (yield* Clock.currentTimeMillis) + Duration.toMillis(Duration.days(days)),
+            );
+            return yield* maintenance
+              .pruneEventStore()
+              .pipe(Effect.provideService(Clock.Clock, later), Effect.orDie);
+          }, Effect.scoped);
+          return yield* body({
+            spec,
+            handle,
+            modelSelection: variant.modelSelection,
+            messages,
+            prune,
+            log: Effect.all({
+              events: events
+                .readAgentEvents({ threadId: ThreadId.make(spec.sessionId) })
+                .pipe(Stream.runCount, Effect.orDie),
+              prunedThrough: Effect.orDie(events.prunedThroughSequence),
+            }),
+            serve: Effect.fn('serve')(function* (runtime) {
+              const keys = makeKeys();
+              const { port } = yield* listenSessionHost({
+                port: 0,
+                host: '127.0.0.1',
+                sessionId: spec.sessionId,
+                publicKeyPem: keys.publicKeyPem,
+                runtime,
+              }).pipe(Effect.orDie);
+              return signPass(keys, spec.sessionId).pipe(
+                Effect.flatMap((pass) => connectHost(port, pass)),
+              );
+            }),
+          });
+        }).pipe(Effect.scoped),
+      );
+    }).pipe(Effect.scoped, Effect.runPromise);
+
+  it(
+    'a client that slept past it gets a snapshot, one that missed nothing deleted gets a replay, and the conversation goes on',
+    () =>
+      withRecordInAFile(
+        'multi_turn',
+        ({
+          spec,
+          handle,
+          messages: [first = '', second = ''],
+          modelSelection,
+          prune,
+          log,
+          serve,
+        }) =>
+          Effect.gen(function* () {
+            const connect = yield* serve(handle);
+            const slept = handle.snapshotSequence();
+            const prompt = sendMessage(spec, first, modelSelection);
+            const sent = yield* handle.dispatch(prompt);
+            yield* waitForSnapshot(handle, (current) => statuses(current).includes('completed'));
+            const through = yield* quietSequence(handle);
+            const shown = handle.snapshot();
+            const before = yield* log;
+
+            // Marked, then a day later deleted: every event the thread had, but the few kept.
+            expect((yield* prune(0)).deletedEventCount).toBe(0);
+            expect((yield* prune(1.1)).deletedEventCount).toBeGreaterThan(0);
+            const after = yield* log;
+            expect(after.prunedThrough).toBe(through);
+            expect(after.events).toBeLessThan(before.events / 2);
+
+            const late = yield* subscribe(yield* connect, spec, { afterSequence: slept });
+            const whole = yield* take(late);
+            if (whole.kind !== 'snapshot') return yield* Effect.die(new Error(whole.kind));
+            expect(whole.snapshotSequence).toBe(through);
+            expect(whole.projection.turnItems.map((item) => item.id)).toEqual(
+              shown.turnItems.map((item) => item.id),
+            );
+
+            // The first message again is still the one already taken, and answers as it did.
+            expect(yield* handle.dispatch(prompt)).toEqual(sent);
+            expect(userMessages(handle)).toHaveLength(1);
+
+            // The conversation goes on, over a thread with nothing left to replay.
+            const current = yield* subscribe(yield* connect, spec, { afterSequence: through });
+            yield* handle.dispatch(sendMessage(spec, second, modelSelection, 2));
+            yield* waitForSnapshot(
+              handle,
+              (now) => statuses(now).filter((status) => status === 'completed').length === 2,
+            );
+            expect((yield* take(current)).kind).toBe('event');
+            const resumed = yield* subscribe(yield* connect, spec, { afterSequence: through });
+            const missed = yield* take(resumed);
+            expect(isEvent(missed) && missed.sequence).toBe(through + 1);
+          }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  it(
+    'a cleanup that runs while a client’s replay is read answers it with a snapshot',
+    () =>
+      withRecordInAFile(
+        'multi_turn',
+        ({
+          spec,
+          handle,
+          messages: [first = '', second = ''],
+          modelSelection,
+          prune,
+          log,
+          serve,
+        }) =>
+          Effect.gen(function* () {
+            const slept = handle.snapshotSequence();
+            yield* handle.dispatch(sendMessage(spec, first, modelSelection));
+            yield* waitForSnapshot(handle, (current) => statuses(current).includes('completed'));
+            const through = yield* quietSequence(handle);
+            yield* prune(0);
+
+            // The client's cursor is good as it asks; the events after it go before they are read.
+            let reads = 0;
+            const connect = yield* serve({
+              ...handle,
+              events: (afterSequence) =>
+                Stream.unwrap(
+                  Effect.suspend(() => {
+                    reads += 1;
+                    return reads === 1 ? prune(1.1) : Effect.void;
+                  }).pipe(Effect.as(handle.events(afterSequence))),
+                ),
+            });
+            expect((yield* log).prunedThrough).toBe(0);
+            const items = yield* subscribe(yield* connect, spec, { afterSequence: slept });
+            const whole = yield* take(items);
+            expect((yield* log).prunedThrough).toBe(through);
+            if (whole.kind !== 'snapshot') return yield* Effect.die(new Error(whole.kind));
+            expect(whole.snapshotSequence).toBe(through);
+
+            // The replay holds two turns: the second ends it.
+            yield* handle.dispatch(sendMessage(spec, second, modelSelection, 2));
+            yield* waitForSnapshot(
+              handle,
+              (now) => statuses(now).filter((status) => status === 'completed').length === 2,
+            );
+          }),
       ),
     REPLAY_TIMEOUT_MS,
   );
