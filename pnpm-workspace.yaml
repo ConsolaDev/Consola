@@ -27,7 +27,7 @@ catalog:
   remark-gfm: 4.0.1
   # Every fork but the orchestration, the host, the runner, conversation-ui and
   # cloud-session-e2e.
-  vite-plus: 1.8.0
+  vite-plus: 1.12.0
   # harness-cursor.
   yaml: ^2.9.0
 
@@ -115,7 +115,7 @@ peerDependencyRules:
 packageExtensions:
   '@effect/vitest@*':
     dependencies:
-      vite-plus: 1.8.0
+      vite-plus: 1.12.0
 
 patchedDependencies:
   '@xterm/addon-webgl@0.19.0': patches/@xterm__addon-webgl@0.19.0.patch

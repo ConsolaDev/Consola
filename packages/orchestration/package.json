@@ -61,6 +61,6 @@
     "hast-util-to-html": "9.0.7",
     "micromark-util-types": "2.0.2",
     "typescript": "^5.9.3",
-    "vite-plus": "1.8.0"
+    "vite-plus": "1.12.0"
   }
 }
